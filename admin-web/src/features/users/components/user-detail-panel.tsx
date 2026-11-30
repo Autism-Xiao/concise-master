@@ -474,6 +474,17 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
 
           <UserActivityLog user={current} refreshToken={refreshToken} />
           </div>
+        ) : current.isPlatformAdmin === 1 ? (
+          <div className="rounded-md border border-dashed px-4 py-10 text-center">
+            <ShieldCheck className="text-muted-foreground mx-auto mb-3 size-8" />
+            <p className="text-sm font-medium">平台管理员无需配置权限</p>
+            <p className="text-muted-foreground mt-1 text-xs">
+              该账号是平台管理员，默认拥有全部菜单与数据权限，个人授权不会生效。
+            </p>
+            <p className="text-muted-foreground mt-1 text-xs">
+              若要限制其权限，请先通过「平台管理员」菜单取消该身份。
+            </p>
+          </div>
         ) : (
           <div className="space-y-4">
             {/* 汇总：先讲清权限来源，再展示数量，避免把系统角色权限误认为个人授权 */}

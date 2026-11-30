@@ -210,6 +210,13 @@ export function UsersPage() {
   const pageRows = table.getRowModel().rows
   /** 详情面板当前用户：手动点击账号优先，否则取当前页第一行；翻页后自动跟随 */
   const activeUser = pageRows.find(row => row.original.id === activeUserId)?.original ?? pageRows[0]?.original ?? null
+  /** 左侧选中态跟随详情：进入页面默认高亮第一行，翻页/删除后自动跟随当前详情用户 */
+  const activeUserIdFromPage = activeUser?.id
+  useEffect(() => {
+    if (activeUserIdFromPage && activeUserIdFromPage !== activeUserId) {
+      setActiveUserId(activeUserIdFromPage)
+    }
+  }, [activeUserIdFromPage, activeUserId])
   const selectedCount = Object.keys(rowSelection).filter(key => rowSelection[key]).length
   const [batchDeleting, setBatchDeleting] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
