@@ -34,8 +34,11 @@ import { fetchRoleMenuIds, fetchRoleOptions, type Role } from '@/features/system
 import {
   createGrant,
   deleteGrant,
+  fetchEffectivePermissions,
+  fetchExpiringGrants,
   fetchGrants,
   updateGrant,
+  type EffectivePermission,
   type Grant,
   type GrantWritePayload
 } from '@/features/system/grant/api'
@@ -156,6 +159,10 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   /** 展开全部：控制是否显示每条授权的「到期 / 理由」明细 */
   const [expandGrants, setExpandGrants] = useState(false)
   const [expandDataGrants, setExpandDataGrants] = useState(false)
+  /** 最终生效权限视图（角色 ∪ 个人授权，带来源），避免把例外表误认为全部权限 */
+  const [effectivePerms, setEffectivePerms] = useState<EffectivePermission[] | null>(null)
+  const [showEffective, setShowEffective] = useState(false)
+  const [expiringGrants, setExpiringGrants] = useState<Grant[]>([])
 
   const userId = user?.id
 
@@ -183,6 +190,17 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   }, [userId])
 
   useEffect(() => { loadGrants() }, [loadGrants, refreshToken])
+
+  // 最终权限视图 + 到期提醒：与授权列表一起刷新，口径由后端统一计算
+  useEffect(() => {
+    if (!userId) {
+      setEffectivePerms(null)
+      setExpiringGrants([])
+      return
+    }
+    fetchEffectivePermissions(userId).then(setEffectivePerms).catch(() => setEffectivePerms([]))
+    fetchExpiringGrants(7).then(setExpiringGrants).catch(() => setExpiringGrants([]))
+  }, [userId, refreshToken])
 
   useEffect(() => {
     fetchMenus().then(setMenus).catch(() => setMenus([]))
@@ -533,6 +551,52 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                   说明：个人数据规则一旦命中，将完全替代角色档位与管辖部门，二者无需重复配置。
                 </p>
               </div>
+            </div>
+            {expiringGrants.some(grant => grant.subjectType === 'user' && grant.subjectId === userId) && (
+              <div className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+                该用户有 {expiringGrants.filter(grant => grant.subjectType === 'user' && grant.subjectId === userId).length} 条授权将在 7 天内到期，请及时续期或解绑。
+              </div>
+            )}
+            <div className="rounded-md border">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs"
+                onClick={() => setShowEffective(value => !value)}
+              >
+                <span className="font-medium">
+                  最终生效功能权限
+                  <span className="text-muted-foreground ml-2 font-normal">
+                    {effectivePerms === null ? '加载中…' : `${effectivePerms.length} 项（角色 ∪ 个人授权）`}
+                  </span>
+                </span>
+                <span className="text-muted-foreground">{showEffective ? '收起' : '展开'}</span>
+              </button>
+              {showEffective && (
+                <div className="border-border/60 max-h-52 space-y-1 overflow-y-auto border-t px-3 py-2">
+                  {effectivePerms?.length ? (
+                    effectivePerms.map(item => (
+                      <div key={item.code} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="truncate">
+                          {item.name} <span className="text-muted-foreground">({item.code})</span>
+                        </span>
+                        <span
+                          className={
+                            item.source === 'grant'
+                              ? 'shrink-0 text-violet-600 dark:text-violet-400'
+                              : item.source === 'both'
+                                ? 'shrink-0 text-blue-600 dark:text-blue-400'
+                                : 'text-muted-foreground shrink-0'
+                          }
+                        >
+                          {item.source === 'grant' ? '个人授权' : item.source === 'both' ? '角色+个人' : '角色'}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-muted-foreground py-2 text-center">暂无功能权限</p>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b pb-3">
               <span className="text-muted-foreground text-xs">角色（系统分配）<strong className="text-foreground ml-1 text-sm tabular-nums">{current.roles?.length ?? 0}</strong></span>

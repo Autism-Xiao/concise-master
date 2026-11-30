@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AppFormDialog } from '@/components/app-form-dialog'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FieldError, intRange, requiredWith, maxLength, useFieldErrors } from '@/lib/form-validation'
-import { fetchDataRuleResources, type DataRule, type DataRuleResource, type DataRuleWritePayload } from '../api'
+import { toast } from 'sonner'
+import { toastError } from '@/lib/toast-error'
+import { fetchDataRuleResources, previewDataRule, type DataRule, type DataRuleResource, type DataRuleWritePayload } from '../api'
 
 interface DataRuleFormDialogProps {
   open: boolean
@@ -52,6 +55,22 @@ const OPERATOR_ITEMS: Record<string, string> = {
 }
 const EFFECT_ITEMS: Record<string, string> = { allow: '允许（可见）', deny: '拒绝（排除）' }
 
+/** 常用模板：避免每个管理员都从「字段+运算符+变量」开始理解规则 */
+const RULE_TEMPLATES: Array<{ label: string; needsOwner: boolean; patch: Partial<FormState> }> = [
+  { label: '仅看本人', needsOwner: true, patch: { ruleOperator: 'self', ruleValue: '', ruleEffect: 'allow' } },
+  { label: '仅看本部门', needsOwner: true, patch: { ruleOperator: 'dept', ruleValue: '', ruleEffect: 'allow' } },
+  {
+    label: '排除指定状态',
+    needsOwner: false,
+    patch: { ruleOperator: 'ne', ruleValue: '9', ruleEffect: 'deny' }
+  },
+  {
+    label: '只看已启用',
+    needsOwner: false,
+    patch: { ruleField: 'status', ruleOperator: 'eq', ruleValue: '1', ruleEffect: 'allow' }
+  }
+]
+
 export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataRuleFormDialogProps) {
   const [form, setForm] = useState<FormState>(() =>
     rule
@@ -79,10 +98,52 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
     [resources]
   )
   const selectedResource = resources.find(item => item.code === form.resource)
+  /** 无归属列的资源（如供应商）不提供 self/dept，避免保存后规则被丢弃变成「一条都看不到」 */
+  const availableOperators = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(OPERATOR_ITEMS).filter(([key]) =>
+          selectedResource?.ownerColumn ? true : !['self', 'dept'].includes(key)
+        )
+      ),
+    [selectedResource?.ownerColumn]
+  )
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm(prev => ({ ...prev, [key]: value }))
     clearError(key as string)
+  }
+
+  const changeResource = (resource: string) => {
+    const next = resources.find(item => item.code === resource)
+    setForm(prev => ({
+      ...prev,
+      resource,
+      ruleOperator: !next?.ownerColumn && ['self', 'dept'].includes(prev.ruleOperator) ? 'eq' : prev.ruleOperator
+    }))
+    clearError('resource')
+  }
+
+  const applyTemplate = (patch: Partial<FormState>) => {
+    setForm(prev => ({ ...prev, ...patch }))
+  }
+
+  const handlePreview = async () => {
+    try {
+      const result = await previewDataRule({
+        name: form.name || '试运行',
+        resource: form.resource,
+        action: form.action,
+        ruleField: form.ruleField.trim() || selectedResource?.ownerColumn || 'id',
+        ruleOperator: form.ruleOperator,
+        ruleValue: form.ruleValue.trim() || null,
+        ruleEffect: form.ruleEffect,
+        priority: form.priority
+      })
+      toast.success(`试运行：当前可见 ${result.total} 条，应用规则后 ${result.matched} 条`)
+    } catch (error) {
+      toastError(error)
+    }
   }
 
   const needsValue = !['self', 'dept'].includes(form.ruleOperator)
@@ -113,11 +174,35 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
       open={open}
       onOpenChange={onOpenChange}
       title={rule ? '编辑数据规则' : '新增数据规则'}
-      description="规则只控制「能看到哪些行」，不改变菜单与按钮；精确 action 规则优先于 all 通用规则。"
+      description="规则只控制「能看到哪些行」，不改变菜单与按钮；通用规则作基线，精确规则按效果叠加。"
       size="lg"
       formId="data-rule-form"
       onSubmit={handleSubmit}
     >
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-muted-foreground mr-1 text-xs">快速模板</span>
+          {RULE_TEMPLATES.map(template => (
+            <Button
+              key={template.label}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={template.needsOwner && !selectedResource?.ownerColumn}
+              onClick={() => applyTemplate(template.patch)}
+            >
+              {template.label}
+            </Button>
+          ))}
+        </div>
+        {selectedResource && !selectedResource.ownerColumn && (
+          <p className="text-amber-600 dark:text-amber-400 text-xs">
+            该资源没有归属列，不支持「仅看本人 / 仅看本部门」；请按字段条件配置。
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="rule-name">规则名称</Label>
@@ -133,7 +218,7 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
         </div>
         <div className="space-y-2">
           <Label>资源</Label>
-          <Select value={form.resource || undefined} items={resourceItems} onValueChange={value => set('resource', value)}>
+          <Select value={form.resource || undefined} items={resourceItems} onValueChange={changeResource}>
             <SelectTrigger>
               <SelectValue placeholder="选择资源" />
             </SelectTrigger>
@@ -211,12 +296,12 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
         </div>
         <div className="space-y-2">
           <Label>运算符</Label>
-          <Select value={form.ruleOperator} items={OPERATOR_ITEMS} onValueChange={value => set('ruleOperator', value)}>
+          <Select value={form.ruleOperator} items={availableOperators} onValueChange={value => set('ruleOperator', value)}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(OPERATOR_ITEMS).map(([value, label]) => (
+              {Object.entries(availableOperators).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}（{value}）
                 </SelectItem>
@@ -239,7 +324,7 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
           <p className="text-muted-foreground text-xs">支持 $user.id、$user.deptIds；in / not_in 用逗号分隔。</p>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="rule-priority">优先级（越小越先）</Label>
+          <Label htmlFor="rule-priority">优先级（数值小的 allow 先生效）</Label>
           <Input
             id="rule-priority"
             type="number"
@@ -251,6 +336,13 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
           />
           <FieldError message={errors.priority} />
         </div>
+      </div>
+
+      <div className="border-border/60 flex items-center justify-between border-t pt-3">
+        <p className="text-muted-foreground text-xs">试运行按当前用户统计，保存前先看影响行数。</p>
+        <Button type="button" variant="outline" size="sm" onClick={handlePreview}>
+          试运行
+        </Button>
       </div>
     </AppFormDialog>
   )

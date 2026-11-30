@@ -10,6 +10,7 @@ import { applyTenantScope, tenantWriteCondition } from '../../shared/tenant/tena
 import { TenantContext } from '../../shared/tenant/tenant.context'
 import { PermissionCacheService } from '../../shared/permission-cache/permission-cache.service'
 import { AuthUserCacheService } from '../../shared/auth-cache/auth-user-cache.service'
+import { GrantService } from '../system/grant/grant.service'
 import { normalizeBatchIds, runBatchDelete, type BatchDeleteResult } from '../../helper/crud/batch-delete'
 import { isSuperRole } from '../../utils/super-role.util'
 import { randomId32 } from '../../utils/password.util'
@@ -56,7 +57,8 @@ export class RoleService extends BaseService<RoleEntity> {
     @InjectRepository(TenantEntity)
     private readonly tenantRepository: Repository<TenantEntity>,
     private readonly permissionCache: PermissionCacheService,
-    private readonly authUserCache: AuthUserCacheService
+    private readonly authUserCache: AuthUserCacheService,
+    private readonly grantService: GrantService
   ) {
     super(roleRepository, '角色')
   }
@@ -271,6 +273,8 @@ export class RoleService extends BaseService<RoleEntity> {
       await repo.delete({ id, ...(writeTenantId !== null ? { tenantId: writeTenantId } : {}) })
     })
     await this.permissionCache.invalidateRole(id)
+    // 角色删除后，挂在它上面的例外授权变成孤儿行；巡检软删，避免配置界面显示死授权
+    await this.grantService.cleanupOrphanGrants()
     // 持有者缓存里的 roles 还留着这个已删角色（RolesGuard 直接读它）
     this.authUserCache.invalidateAll()
   }

@@ -186,4 +186,84 @@ describe('动作维度：selectRulesByAction', () => {
     expect(selectRulesByAction(rules, 'read')[0].id).toBe('all')
     expect(selectRulesByAction(rules, 'write')[0].id).toBe('write')
   })
+
+  it('精确 deny 不再丢掉通用 allow（修复写路径提权）', () => {
+    const rules = [
+      { id: 'all', action: 'all', ruleEffect: 'allow' },
+      { id: 'write-deny', action: 'write', ruleEffect: 'deny' }
+    ]
+    expect(selectRulesByAction(rules, 'write').map(item => item.id)).toEqual(['all', 'write-deny'])
+  })
+
+  it('精确 allow 覆盖通用 allow，通用 deny 仍保留', () => {
+    const rules = [
+      { id: 'all-allow', action: 'all', ruleEffect: 'allow' },
+      { id: 'all-deny', action: 'all', ruleEffect: 'deny' },
+      { id: 'read-allow', action: 'read', ruleEffect: 'allow' }
+    ]
+    expect(selectRulesByAction(rules, 'read').map(item => item.id)).toEqual(['read-allow', 'all-deny'])
+  })
+
+  it('无精确 allow 时通用 allow 与精确 deny 同时生效', () => {
+    const rules = [
+      { id: 'all-allow', action: 'all', ruleEffect: 'allow' },
+      { id: 'write-deny', action: 'write', ruleEffect: 'deny' }
+    ]
+    expect(selectRulesByAction(rules, 'write').map(item => item.id)).toEqual(['all-allow', 'write-deny'])
+  })
+})
+
+describe('优先级：allow 只取最小 priority 组', () => {
+  it('同优先级多条 allow 仍取并集', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'r1', ruleOperator: 'self' }),
+        rule({ id: 'r2', ruleField: 'status', ruleValue: '1' })
+      ],
+      actor,
+      fields
+    )
+    expect(captured.where[0].sql).toContain('OR')
+  })
+
+  it('数值小的 allow 生效，数值大的被忽略', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'r1', ruleOperator: 'self', priority: 10 }),
+        rule({ id: 'r2', ruleField: 'status', ruleValue: '1', priority: 100 })
+      ],
+      actor,
+      fields
+    )
+    expect(captured.where[0].sql).toBe('(bizOrder.createBy = :__rule_p1)')
+    expect(captured.where[0].sql).not.toContain('status')
+  })
+
+  it('deny 不受 priority 影响，始终叠加', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'r1', ruleOperator: 'self', priority: 10 }),
+        rule({ id: 'r2', ruleField: 'status', ruleValue: '9', ruleEffect: 'deny', priority: 1 })
+      ],
+      actor,
+      fields
+    )
+    expect(captured.where[0].sql).toContain('createBy')
+    expect(captured.where[1].sql).toContain('NOT (bizOrder.status')
+  })
+
+  it('资源没有归属列时 self 规则被丢弃（supplier 场景）', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(qb, 'supplier', [rule({ ruleOperator: 'self' })], actor, fields, null)
+    expect(captured.where[0].sql).toBe('1 = 0')
+  })
 })

@@ -30,6 +30,23 @@ export interface Grant {
   updateTime?: string
 }
 
+/** 最终生效权限项：角色 ∪ 个人授权，带来源标记 */
+export interface EffectivePermission {
+  code: string
+  name: string
+  /** role=仅角色 / grant=仅个人授权 / both=两者都有 */
+  source: 'role' | 'grant' | 'both'
+}
+
+export function fetchEffectivePermissions(userId: string): Promise<EffectivePermission[]> {
+  return getApiResult<EffectivePermission[]>(`/backend-api/v1/grants/effective/${userId}`)
+}
+
+/** 返回授权行，剩余天数由前端按 expireAt 计算 */
+export function fetchExpiringGrants(days = 7): Promise<Grant[]> {
+  return getApiResult<Grant[]>(`/backend-api/v1/grants/expiring?days=${days}`)
+}
+
 export interface GrantWritePayload {
   subjectType: GrantSubjectType
   subjectId: string

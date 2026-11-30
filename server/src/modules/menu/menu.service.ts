@@ -6,6 +6,7 @@ import { BizErrorCode } from '../../common/enums/biz-error-code.enum'
 import { BizException } from '../../common/exceptions/biz.exception'
 import { BaseService } from '../../helper/crud/base.service'
 import { PermissionCacheService } from '../../shared/permission-cache/permission-cache.service'
+import { GrantService } from '../system/grant/grant.service'
 import { TenantContext } from '../../shared/tenant/tenant.context'
 import { MenuEntity } from './entities/menu.entity'
 import type { PermNodeDto } from './dto/perm-node.dto'
@@ -31,7 +32,8 @@ export class MenuService extends BaseService<MenuEntity> {
   constructor(
     @InjectRepository(MenuEntity)
     repository: Repository<MenuEntity>,
-    private readonly permissionCache: PermissionCacheService
+    private readonly permissionCache: PermissionCacheService,
+    private readonly grantService: GrantService
   ) {
     super(repository, '菜单')
   }
@@ -80,6 +82,8 @@ export class MenuService extends BaseService<MenuEntity> {
     await this.repository.update(id, { delFlag: 1, updateTime: new Date() })
     // 软删的菜单不再算权限（守卫 SQL 有 del_flag = 0 条件），缓存要跟着清
     await this.permissionCache.invalidateAll()
+    // 绑定在该权限点上的例外授权同步收尾，避免留下永不起作用的死授权
+    await this.grantService.cleanupOrphanGrants()
   }
 
   /** 全量菜单（按 sort_no 升序，排除已删除） */

@@ -8,6 +8,7 @@ import { BizException } from '../../../common/exceptions/biz.exception'
 import { applyTenantScope, tenantWriteCondition } from '../../../shared/tenant/tenant-scope.util'
 import { TenantContext } from '../../../shared/tenant/tenant.context'
 import { normalizeBatchIds, runBatchDelete, type BatchDeleteResult } from '../../../helper/crud/batch-delete'
+import { GrantService } from '../grant/grant.service'
 import { UserEntity } from '../../user/entities/user.entity'
 import { DeptEntity } from './entities/dept.entity'
 import type { CreateDeptDto } from './dto/create-dept.dto'
@@ -35,7 +36,8 @@ function isRootParent(parentId?: string | null): boolean {
 export class DeptService extends BaseService<DeptEntity> {
   constructor(
     @InjectRepository(DeptEntity)
-    repository: Repository<DeptEntity>
+    repository: Repository<DeptEntity>,
+    private readonly grantService: GrantService
   ) {
     super(repository, '部门')
   }
@@ -132,6 +134,8 @@ export class DeptService extends BaseService<DeptEntity> {
       throw new BizException(BizErrorCode.DEPT_HAS_USERS, '该部门下存在用户，无法删除', HttpStatus.BAD_REQUEST)
     }
     await this.softDelete(id, { delFlag: '1' })
+    // 部门删除后挂在它上面的例外授权不再生效，巡检软删避免配置界面留死项
+    await this.grantService.cleanupOrphanGrants()
   }
 
   /** 批量删除部门：逐条走 delete，保留「有子部门 / 有用户不可删」的保护并收集原因 */

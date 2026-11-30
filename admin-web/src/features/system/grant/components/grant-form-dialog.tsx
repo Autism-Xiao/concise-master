@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppFormDialog } from '@/components/app-form-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,6 +23,11 @@ interface GrantFormDialogProps {
   /** 新增时显示「保存后继续添加」 */
   showContinue?: boolean
   onSubmit: (values: GrantWritePayload, options?: { continueAfterSave?: boolean }) => void
+}
+
+interface PermissionTreeNode {
+  menu: Menu
+  children: PermissionTreeNode[]
 }
 
 interface FormState {
@@ -94,6 +99,27 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
       ),
     [menus]
   )
+  /** 数据授权的权限点改为层级选择：目录分组、菜单/按钮可选，操作与个人菜单树一致 */
+  const [permKeyword, setPermKeyword] = useState('')
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set())
+  const permissionTree = useMemo(() => {
+    const nodes = new Map<string, PermissionTreeNode>()
+    menus.forEach(menu => nodes.set(menu.id, { menu, children: [] }))
+    const roots: PermissionTreeNode[] = []
+    menus.forEach(menu => {
+      const node = nodes.get(menu.id)!
+      const parent = menu.parentId ? nodes.get(menu.parentId) : undefined
+      if (parent) parent.children.push(node)
+      else roots.push(node)
+    })
+    const sortTree = (list: PermissionTreeNode[]) => {
+      list.sort((a, b) => (a.menu.sortNo ?? 0) - (b.menu.sortNo ?? 0))
+      list.forEach(node => sortTree(node.children))
+    }
+    sortTree(roots)
+    return roots
+  }, [menus])
+
   const ruleItems = useMemo(() => {
     const items = Object.fromEntries(rules.map(rule => [rule.id, rule.name]))
     return isDataMode ? items : { none: '不绑定规则', ...items }
@@ -122,6 +148,58 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
         reason: form.reason.trim()
       },
       { continueAfterSave }
+    )
+  }
+
+  const matchesKeyword = (node: PermissionTreeNode): boolean => {
+    if (!permKeyword) return true
+    const kw = permKeyword.trim().toLowerCase()
+    if (!kw) return true
+    return (
+      node.menu.name.toLowerCase().includes(kw) ||
+      (node.menu.perms ?? '').toLowerCase().includes(kw) ||
+      node.children.some(matchesKeyword)
+    )
+  }
+
+  const renderPermissionNode = (node: PermissionTreeNode, depth: number): ReactNode => {
+    if (!matchesKeyword(node)) return null
+    const menu = node.menu
+    const isDir = menu.menuType === 0
+    const selectable = !isDir && (!!menu.perms || menu.menuType === 1)
+    const expanded = expandedDirs.has(menu.id) || !!permKeyword.trim()
+    const selected = form.permissionId === menu.id
+    return (
+      <div key={menu.id}>
+        <button
+          type="button"
+          disabled={!selectable || !!grant}
+          onClick={() => {
+            if (isDir) {
+              setExpandedDirs(prev => {
+                const next = new Set(prev)
+                if (next.has(menu.id)) next.delete(menu.id)
+                else next.add(menu.id)
+                return next
+              })
+              return
+            }
+            set('permissionId', menu.id)
+          }}
+          style={{ paddingLeft: 8 + depth * 14 }}
+          className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs ${
+            selected ? 'bg-primary/15 text-primary font-medium' : 'hover:bg-accent/60'
+          } ${isDir ? 'text-muted-foreground' : ''} disabled:cursor-not-allowed disabled:opacity-60`}
+        >
+          <span className="w-3 shrink-0">{isDir ? (expanded ? '▾' : '▸') : ''}</span>
+          <span className="truncate">
+            {menu.name}
+            {menu.perms ? ` · ${menu.perms}` : ''}
+            {menu.menuType === 2 ? '（按钮）' : ''}
+          </span>
+        </button>
+        {isDir && expanded && node.children.map(child => renderPermissionNode(child, depth + 1))}
+      </div>
     )
   }
 
@@ -180,18 +258,23 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
 
       <div className="space-y-2">
         <Label>{isDataMode ? '权限点（资源/菜单）' : isMenuMode ? '菜单/按钮权限点' : '权限点（菜单或按钮）'}</Label>
-        <Select value={form.permissionId || undefined} items={permissionItems} onValueChange={value => set('permissionId', value)} disabled={!!grant}>
-          <SelectTrigger>
-            <SelectValue placeholder={isDataMode ? '选择要加数据规则的权限点' : '选择要额外授予的菜单或按钮'} />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(permissionItems).map(([id, label]) => (
-              <SelectItem key={id} value={id}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Input
+          value={permKeyword}
+          onChange={e => setPermKeyword(e.target.value)}
+          placeholder="搜索菜单、按钮或权限码"
+        />
+        <div className="max-h-52 overflow-y-auto rounded-md border p-1">
+          {permissionTree.length === 0 ? (
+            <p className="text-muted-foreground px-2 py-6 text-center text-xs">暂无可用菜单/按钮</p>
+          ) : (
+            permissionTree.map(node => renderPermissionNode(node, 0))
+          )}
+        </div>
+        <p className="text-muted-foreground text-xs">
+          {form.permissionId
+            ? `已选择：${permissionItems[form.permissionId] ?? form.permissionId}`
+            : '目录仅用于分组，点击菜单或按钮即可选中'}
+        </p>
         <FieldError message={errors.permissionId} />
       </div>
 

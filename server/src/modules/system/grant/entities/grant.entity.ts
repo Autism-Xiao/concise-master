@@ -65,6 +65,14 @@ export class GrantEntity {
   @Column({ type: 'varchar', length: 32, name: 'grant_by', nullable: true })
   grantBy?: string
 
+  @ApiPropertyOptional({ description: '最后修改人' })
+  @Column({ type: 'varchar', length: 32, name: 'update_by', nullable: true })
+  updateBy?: string
+
+  @ApiPropertyOptional({ description: '最后修改人名字快照（改名不影响历史）' })
+  @Column({ type: 'varchar', length: 64, name: 'update_by_name', nullable: true })
+  updateByName?: string
+
   @ApiPropertyOptional({ description: '创建时间' })
   @Column({ type: 'timestamp', name: 'create_time', nullable: true })
   createTime?: Date

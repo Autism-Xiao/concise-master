@@ -6,8 +6,8 @@ export interface DataRuleResource {
   code: string
   /** 展示名：订单 / 客户 / 供应商 */
   label: string
-  /** self / dept 运算符使用的归属列 */
-  ownerColumn: string
+  /** self / dept 运算符使用的归属列；null = 该资源无归属列，禁止 self/dept */
+  ownerColumn: string | null
   /** 可被引用的实体属性名 */
   fields: string[]
 }
@@ -76,6 +76,21 @@ export function createDataRule(payload: DataRuleWritePayload): Promise<DataRule>
 export function updateDataRule(id: string, payload: DataRuleUpdatePayload): Promise<DataRule> {
   return getApiResult<DataRule>(`/backend-api/v1/data-rules/${id}`, {
     method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+}
+
+/** 规则试运行：返回当前可见行数与应用规则后的行数 */
+export interface RulePreviewResult {
+  total: number
+  matched: number
+}
+
+export function previewDataRule(payload: DataRuleWritePayload, userId?: string): Promise<RulePreviewResult> {
+  const qs = userId ? `?userId=${encodeURIComponent(userId)}` : ''
+  return getApiResult<RulePreviewResult>(`/backend-api/v1/data-rules/preview${qs}`, {
+    method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })

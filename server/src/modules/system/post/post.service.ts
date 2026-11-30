@@ -19,6 +19,7 @@ import {
   resolveImportLayout,
   type ImportResult
 } from '../../../helper/import/excel-import'
+import { GrantService } from '../grant/grant.service'
 import { DeptEntity } from '../dept/entities/dept.entity'
 import { RoleEntity } from '../../role/entities/role.entity'
 import { PositionRoleEntity } from './entities/position-role.entity'
@@ -57,7 +58,8 @@ export class PostService extends BaseService<PostEntity> {
     @InjectRepository(PostEntity)
     private readonly postRepository: Repository<PostEntity>,
     @InjectRepository(PositionRoleEntity)
-    private readonly positionRoleRepository: Repository<PositionRoleEntity>
+    private readonly positionRoleRepository: Repository<PositionRoleEntity>,
+    private readonly grantService: GrantService
   ) {
     super(postRepository, '岗位')
   }
@@ -271,6 +273,7 @@ export class PostService extends BaseService<PostEntity> {
   async delete(id: string): Promise<void> {
     await this.positionRoleRepository.delete({ positionId: id })
     await super.delete(id)
+    await this.grantService.cleanupOrphanGrants()
   }
 
   /* ---------- 岗位默认角色模板（岗位 → 角色模板） ---------- */

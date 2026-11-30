@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 
+import { RedisModule } from '../../../shared/redis/redis.module'
 import { DataRuleEntity } from './entities/data-rule.entity'
 import { GrantEntity } from './entities/grant.entity'
 import { GrantService } from './grant.service'
@@ -16,7 +17,7 @@ import { GrantV1Controller } from './grant.v1.controller'
  */
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([GrantEntity, DataRuleEntity])],
+  imports: [TypeOrmModule.forFeature([GrantEntity, DataRuleEntity]), RedisModule],
   controllers: [GrantV1Controller],
   providers: [GrantService],
   exports: [GrantService]

@@ -15,8 +15,9 @@ import type { ObjectLiteral, SelectQueryBuilder } from 'typeorm'
  * - 一条规则都没有 → 返回 false，调用方回退 applyOwnerScope（存量行为完全不变）。
  *
  * 效果语义：
- * - allow 规则之间是 **OR**（满足任意一条即可见）；
- * - deny 规则之间是 **AND NOT**（命中任意一条即被排除），deny 优先级高于 allow；
+ * - allow 规则之间按 priority 分组：**数值最小的一组 OR**（其余 allow 不生效）；
+ *   同优先级取并集，默认 100 时多条 allow 仍是 OR（存量行为不变）；
+ * - deny 规则之间是 **AND NOT**（命中任意一条即被排除），deny 优先级高于 allow，不受 priority 影响；
  * - 只有 deny 没有 allow 时，视为「全量减去 deny 部分」。
  */
 export interface PolicyActor {
@@ -33,6 +34,8 @@ export interface ResolvedRule {
   ruleOperator: string
   ruleValue?: string | null
   ruleEffect: string
+  /** 优先级：仅 allow 规则之间比较，数值小的 allow 先生效；同值取并集。deny 不受此影响。 */
+  priority?: number
 }
 
 /** 支持的运算符：新增时同步补 switch 分支与前端下拉 */
@@ -51,17 +54,35 @@ export const DATA_ACTIONS = ['all', 'read', 'write', 'delete'] as const
 export type DataAction = (typeof DATA_ACTIONS)[number]
 
 /**
- * 按动作挑规则：精确匹配优先；没有精确规则才回退 all 通用规则。
+ * 按动作挑规则：通用规则(all)作基线，精确规则按效果叠加。
  *
- * 这条规则保证两件事：
- * 1. 存量规则（action='all'）在 read/write/delete 各动作下都命中，改造前后行为一致；
- * 2. 只要给资源配了一条 action='write'/delete 的精确规则，写路径立即改用精确规则，
- *    读路径仍走原来的 all 规则 —— 这就是「能看全部、只改自己」的底座能力。
+ * 语义（修复「精确 deny 丢掉通用 allow」的提权漏洞）：
+ * - 精确 allow 存在 → 覆盖通用 allow（表达「看全部、只改自己」）；
+ * - 精确 allow 不存在 → 保留通用 allow，只把精确 deny 叠加进去
+ *   （否则 all(allow,self) + write(deny) 在写路径会丢掉 self 约束，退化成全量可见）；
+ * - deny 永远叠加：通用 deny + 精确 deny 都生效，不受 allow 覆盖影响。
+ *
+ * 兼容存量：只有 all 规则时各动作都命中；只有精确规则时 behavior 与原来一致。
  */
-export function selectRulesByAction<T extends { action?: string | null }>(rules: T[], action: DataAction): T[] {
+export function selectRulesByAction<T extends { action?: string | null; ruleEffect?: string | null }>(
+  rules: T[],
+  action: DataAction
+): T[] {
+  const general = rules.filter(rule => !rule.action || rule.action === 'all')
   const exact = rules.filter(rule => rule.action === action)
-  if (exact.length > 0) return exact
-  return rules.filter(rule => !rule.action || rule.action === 'all')
+  if (exact.length === 0) return general
+
+  const isDeny = (rule: T) => (rule as { ruleEffect?: string | null }).ruleEffect === 'deny'
+  const exactAllow = exact.filter(rule => !isDeny(rule))
+  const exactDeny = exact.filter(isDeny)
+  const generalAllow = general.filter(rule => !isDeny(rule))
+  const generalDeny = general.filter(isDeny)
+
+  return [
+    ...(exactAllow.length > 0 ? exactAllow : generalAllow),
+    ...generalDeny,
+    ...exactDeny
+  ]
 }
 
 /** 上下文变量：规则值里可以引用当前用户，避免为每个人写一条规则 */
@@ -87,10 +108,15 @@ export function applyPolicyScope<T extends ObjectLiteral>(
   rules: ResolvedRule[] | null | undefined,
   actor: PolicyActor,
   allowedFields: string[],
-  ownerColumn = 'createBy'
+  ownerColumn: string | null = 'createBy'
 ): boolean {
   const list = (rules ?? []).filter(rule => rule && rule.ruleField && rule.ruleOperator)
   if (list.length === 0) return false
+
+  // allow 规则按 priority 取最小组：让界面上的「越小越先」真正生效；
+  // 默认全部 100 时等价于原来的「全部 OR」，存量规则行为不变。
+  const allows = list.filter(rule => rule.ruleEffect !== 'deny')
+  const minPriority = allows.length > 0 ? Math.min(...allows.map(rule => rule.priority ?? 100)) : null
 
   const allowed = new Set(allowedFields)
   const params: Record<string, unknown> = {}
@@ -99,6 +125,10 @@ export function applyPolicyScope<T extends ObjectLiteral>(
   const denySql: string[] = []
 
   for (const rule of list) {
+    // deny 不受 priority 影响，始终叠加；allow 只取最小 priority 组
+    if (rule.ruleEffect !== 'deny' && minPriority !== null && (rule.priority ?? 100) !== minPriority) {
+      continue
+    }
     const condition = buildCondition(rule, alias, actor, allowed, ownerColumn, params, state)
     if (!condition) continue
     if (rule.ruleEffect === 'deny') {
@@ -132,7 +162,7 @@ function buildCondition(
   alias: string,
   actor: PolicyActor,
   allowedFields: Set<string>,
-  ownerColumn: string,
+  ownerColumn: string | null,
   params: Record<string, unknown>,
   state: { seq: number }
 ): string | null {
@@ -187,9 +217,9 @@ function buildCondition(
 }
 
 /** 字段校验：白名单 + 标识符格式；self/dept 固定落到归属列 */
-function resolveColumn(field: string, operator: string, allowed: Set<string>, ownerColumn: string): string | null {
+function resolveColumn(field: string, operator: string, allowed: Set<string>, ownerColumn: string | null): string | null {
   if (operator === 'self' || operator === 'dept') {
-    return allowed.has(ownerColumn) ? ownerColumn : null
+    return ownerColumn && allowed.has(ownerColumn) ? ownerColumn : null
   }
   if (!field || !FIELD_PATTERN.test(field)) return null
   return allowed.has(field) ? field : null
