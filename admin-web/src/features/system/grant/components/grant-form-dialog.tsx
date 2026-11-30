@@ -9,6 +9,8 @@ import { FieldError, maxLength, requiredSelect, requiredWith, useFieldErrors } f
 import { SUBJECT_TYPE_LABELS, type Grant, type GrantSubjectType, type GrantWritePayload } from '../api'
 import { SubjectPicker } from './subject-picker'
 
+export type GrantFormMode = 'general' | 'menu' | 'data'
+
 interface GrantFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -16,7 +18,11 @@ interface GrantFormDialogProps {
   grant: Grant | null
   /** 新增时预填的主体（从用户管理等页面跳转过来） */
   prefill?: { type: GrantSubjectType; id: string }
-  onSubmit: (values: GrantWritePayload) => void
+  /** general=通用授权；menu=只选菜单/按钮；data=选资源权限点+数据规则 */
+  mode?: GrantFormMode
+  /** 新增时显示「保存后继续添加」 */
+  showContinue?: boolean
+  onSubmit: (values: GrantWritePayload, options?: { continueAfterSave?: boolean }) => void
 }
 
 interface FormState {
@@ -40,7 +46,7 @@ function toLocalInput(iso?: string | null): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-export function GrantFormDialog({ open, onOpenChange, grant, prefill, onSubmit }: GrantFormDialogProps) {
+export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'general', showContinue = false, onSubmit }: GrantFormDialogProps) {
   const [form, setForm] = useState<FormState>(() =>
     grant
       ? {
@@ -57,7 +63,11 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, onSubmit }
   )
   const [menus, setMenus] = useState<Menu[]>([])
   const [rules, setRules] = useState<Array<{ id: string; name: string }>>([])
+  const [continueAfterSave, setContinueAfterSave] = useState(false)
   const { errors, runValidation, clearError } = useFieldErrors()
+  const isMenuMode = mode === 'menu'
+  const isDataMode = mode === 'data'
+  const isDedicatedMode = isMenuMode || isDataMode
 
   useEffect(() => {
     fetchMenus()
@@ -84,77 +94,95 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, onSubmit }
       ),
     [menus]
   )
-  const ruleItems = useMemo(() => ({ none: '不绑定规则', ...Object.fromEntries(rules.map(rule => [rule.id, rule.name])) }), [rules])
+  const ruleItems = useMemo(() => {
+    const items = Object.fromEntries(rules.map(rule => [rule.id, rule.name]))
+    return isDataMode ? items : { none: '不绑定规则', ...items }
+  }, [rules, isDataMode])
 
   const handleSubmit = () => {
     if (
       !runValidation(
         {
-          subjectId: [requiredSelect('主体')],
+          ...(isDedicatedMode ? {} : { subjectId: [requiredSelect('主体')] }),
           permissionId: [requiredSelect('权限点')],
+          ...(isDataMode ? { ruleId: [requiredSelect('数据规则')] } : {}),
           reason: [requiredWith('授权理由', maxLength(300, '授权理由'))]
         },
         form
       )
     )
       return
-    onSubmit({
-      subjectType: form.subjectType,
-      subjectId: form.subjectId.trim(),
-      permissionId: form.permissionId,
-      ruleId: form.ruleId || null,
-      expireAt: form.expireAt ? new Date(form.expireAt).toISOString() : null,
-      reason: form.reason.trim()
-    })
+    onSubmit(
+      {
+        subjectType: form.subjectType,
+        subjectId: form.subjectId.trim(),
+        permissionId: form.permissionId,
+        ruleId: form.ruleId || null,
+        expireAt: form.expireAt ? new Date(form.expireAt).toISOString() : null,
+        reason: form.reason.trim()
+      },
+      { continueAfterSave }
+    )
   }
+
+  const title = grant
+    ? isDataMode ? '编辑数据授权' : isMenuMode ? '编辑菜单授权' : '编辑授权'
+    : isDataMode ? '新增数据授权' : isMenuMode ? '新增菜单授权' : '新增授权'
+  const description = isMenuMode
+    ? '仅从系统菜单/按钮中选择，授权只增不减；要收紧权限请调整角色。'
+    : isDataMode
+    ? '选择系统权限点并绑定数据规则，控制这个人能看到哪些行；授权只增不减。'
+    : '并集模型：授权只会增加权限，不能回收角色已有的权限；要少给权限请调整角色。'
 
   return (
     <AppFormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={grant ? '编辑授权' : '新增授权'}
-      description="并集模型：授权只会增加权限，不能回收角色已有的权限；要少给权限请调整角色。"
+      title={title}
+      description={description}
       size="lg"
       formId="grant-form"
       onSubmit={handleSubmit}
     >
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label>主体类型</Label>
-          <Select
-            value={form.subjectType}
-            onValueChange={value => {
-              set('subjectType', value as GrantSubjectType)
-              set('subjectId', '')
-            }}
-            items={SUBJECT_TYPE_LABELS}
-            disabled={!!grant}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(SUBJECT_TYPE_LABELS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-xs">新建时可选；编辑时主体不可改，请删除后重建。</p>
+      {!isDedicatedMode && (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label>主体类型</Label>
+            <Select
+              value={form.subjectType}
+              onValueChange={value => {
+                set('subjectType', value as GrantSubjectType)
+                set('subjectId', '')
+              }}
+              items={SUBJECT_TYPE_LABELS}
+              disabled={!!grant}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(SUBJECT_TYPE_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground text-xs">新建时可选；编辑时主体不可改，请删除后重建。</p>
+          </div>
+          <div className="space-y-2">
+            <Label>主体</Label>
+            <SubjectPicker type={form.subjectType} value={form.subjectId} onChange={id => set('subjectId', id)} />
+            <FieldError message={errors.subjectId} />
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label>主体</Label>
-          <SubjectPicker type={form.subjectType} value={form.subjectId} onChange={id => set('subjectId', id)} />
-          <FieldError message={errors.subjectId} />
-        </div>
-      </div>
+      )}
 
       <div className="space-y-2">
-        <Label>权限点（菜单或按钮）</Label>
+        <Label>{isDataMode ? '权限点（资源/菜单）' : isMenuMode ? '菜单/按钮权限点' : '权限点（菜单或按钮）'}</Label>
         <Select value={form.permissionId || undefined} items={permissionItems} onValueChange={value => set('permissionId', value)} disabled={!!grant}>
           <SelectTrigger>
-            <SelectValue placeholder="选择要额外授予的菜单或按钮" />
+            <SelectValue placeholder={isDataMode ? '选择要加数据规则的权限点' : '选择要额外授予的菜单或按钮'} />
           </SelectTrigger>
           <SelectContent>
             {Object.entries(permissionItems).map(([id, label]) => (
@@ -167,30 +195,46 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, onSubmit }
         <FieldError message={errors.permissionId} />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label>数据规则（可选）</Label>
-          <Select value={form.ruleId || 'none'} items={ruleItems} onValueChange={value => set('ruleId', value === 'none' ? '' : value)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">不绑定规则</SelectItem>
-              {rules.map(rule => (
-                <SelectItem key={rule.id} value={rule.id}>
-                  {rule.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-xs">控制"能看到哪些行"；不绑则只给菜单/按钮，行范围回退角色 data_scope。</p>
-        </div>
+      <div className={isMenuMode ? '' : 'grid grid-cols-2 gap-4'}>
+        {!isMenuMode && (
+          <div className="space-y-2">
+            <Label>{isDataMode ? '数据规则' : '数据规则（可选）'}</Label>
+            <Select
+              value={form.ruleId || (isDataMode ? undefined : 'none')}
+              items={ruleItems}
+              onValueChange={value => set('ruleId', value === 'none' ? '' : value)}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder={isDataMode ? '选择一条系统数据规则' : undefined} />
+              </SelectTrigger>
+              <SelectContent>
+                {!isDataMode && <SelectItem value="none">不绑定规则</SelectItem>}
+                {rules.map(rule => (
+                  <SelectItem key={rule.id} value={rule.id}>
+                    {rule.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground text-xs">
+              {isDataMode ? '规则来自系统数据规则配置，决定这条授权能看到哪些行。' : '控制"能看到哪些行"；不绑则只给菜单/按钮，行范围回退角色 data_scope。'}
+            </p>
+            {isDataMode && <FieldError message={errors.ruleId} />}
+          </div>
+        )}
         <div className="space-y-2">
           <Label>过期时间（留空 = 长期）</Label>
           <Input type="datetime-local" value={form.expireAt} onChange={e => set('expireAt', e.target.value)} />
           <p className="text-muted-foreground text-xs">临时授权请务必填写，到期自动失效。</p>
         </div>
       </div>
+
+      {showContinue && !grant && (
+        <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs">
+          <input type="checkbox" className="accent-primary" checked={continueAfterSave} onChange={e => setContinueAfterSave(e.target.checked)} />
+          保存后继续添加
+        </label>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="grant-reason">授权理由</Label>

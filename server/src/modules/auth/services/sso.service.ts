@@ -169,6 +169,9 @@ export class SsoService {
       this.logger.log(`SSO 自动建档：${username}（id=${user.id}，角色=${this.oidc.defaultRoles.join(',') || '无'}）`)
     }
 
+    if (Number((user as typeof user & { cancelStatus?: number }).cancelStatus) === 1) {
+      throw new BadRequestException('账号已注销，无法登录')
+    }
     if (user.status !== USER_STATUS.NORMAL) {
       throw new BadRequestException('账号已被冻结，请联系管理员')
     }

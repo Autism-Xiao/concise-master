@@ -1264,6 +1264,9 @@ export class UserService extends BaseService<UserEntity> {
   /** 软删除（对齐 sys_user.del_flag）：置 del_flag=1 而非物理删除；admin 不可删除 */
   async delete(id: string): Promise<void> {
     const user = await this.findOne(id)
+    if (Number(user.cancelStatus) === 1) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '账号已注销，不可再删除')
+    }
     if (user.username === 'admin') {
       throw new BizException(BizErrorCode.BUSINESS_ERROR, '内置管理员账号不允许删除')
     }
@@ -1416,6 +1419,10 @@ export class UserService extends BaseService<UserEntity> {
    */
   async setStatus(id: string, status: number): Promise<{ status: number; kicked: number }> {
     const user = await this.findOne(id)
+    // 注销是终态：冻结/解冻都不允许再改注销账号的状态（防绕过登录门禁的纵深防线）
+    if (Number(user.cancelStatus) === 1) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '账号已注销，无法变更状态')
+    }
     if (user.username === 'admin' && status !== USER_STATUS.NORMAL) {
       throw new BizException(BizErrorCode.BUSINESS_ERROR, '内置管理员账号不允许冻结')
     }
@@ -1427,6 +1434,96 @@ export class UserService extends BaseService<UserEntity> {
     this.authUserCache.invalidate(id)
     const kicked = status === USER_STATUS.FROZEN ? await this.onlineService.kickUser(id) : 0
     return { status, kicked }
+  }
+
+  /** 在职状态（与登录可用性正交）：1 在职 / 2 离职 */
+  private static readonly EMPLOYMENT = { ACTIVE: 1, RESIGNED: 2 } as const
+
+  /**
+   * 设离职 / 复职：
+   * - 离职：联动冻结账号（status=2）+ 踢全部会话，清权限缓存，记离职时间；admin 不允许离职（防锁死）
+   * - 复职：恢复 status=1，清空离职时间；不自动恢复角色/部门（这些在离职期间可能被调整，由管理员显式处理）
+   * - 已注销账号不可操作（注销是终态，不可逆转）
+   */
+  async setEmploymentStatus(id: string, employmentStatus: number): Promise<{ employmentStatus: number; status: number; kicked: number }> {
+    const user = await this.findOne(id)
+    if (Number(user.cancelStatus) === 1) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '账号已注销，无法变更在职状态')
+    }
+    if (user.username === 'admin' && employmentStatus === UserService.EMPLOYMENT.RESIGNED) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '内置管理员账号不允许设为离职')
+    }
+    if (employmentStatus !== UserService.EMPLOYMENT.ACTIVE && employmentStatus !== UserService.EMPLOYMENT.RESIGNED) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '在职状态只允许 1（在职）或 2（离职）')
+    }
+    if (Number(user.employmentStatus ?? 1) === employmentStatus) {
+      // 幂等：重复设置不踢会话、不写日志噪音
+      return { employmentStatus, status: user.status, kicked: 0 }
+    }
+    const resigning = employmentStatus === UserService.EMPLOYMENT.RESIGNED
+    await this.repository.update(id, {
+      employmentStatus,
+      resignedAt: resigning ? new Date() : null,
+      status: resigning ? USER_STATUS.FROZEN : USER_STATUS.NORMAL,
+      updateTime: new Date()
+    })
+    this.authUserCache.invalidate(id)
+    const kicked = resigning ? await this.onlineService.kickUser(id) : 0
+    return { employmentStatus, status: resigning ? USER_STATUS.FROZEN : USER_STATUS.NORMAL, kicked }
+  }
+
+  /**
+   * 账户注销（终态，不可恢复）：
+   * - 与软删除 del_flag 正交：注销账号 del_flag 保持 0，**不进回收站、restore 明确拒绝**
+   * - 置 cancel_status=1 + status=2，登录/refresh 门禁单独拦截（提示"已注销"而非"已冻结"）
+   * - 清关联（角色/部门/岗位/租户/水印/例外授权/管辖部门）释放权限与租户席位
+   * - 脱敏手机号/邮箱/座机/工号/头像/生日/简介；保留 username（登录审计与唯一性）与 realname 首字 + **（历史审计名字快照已有独立列，不受影响）
+   * - 踢会话 + 清鉴权/租户缓存；admin 不允许注销（防锁死）
+   */
+  async cancelAccount(id: string, reason: string): Promise<{ id: string; cancelledAt: Date }> {
+    const user = await this.findOne(id)
+    if (user.username === 'admin') {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '内置管理员账号不允许注销')
+    }
+    if (Number(user.cancelStatus) === 1) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '账号已注销，无需重复注销')
+    }
+    const cancelledAt = new Date()
+    await this.runInTransaction(async manager => {
+      await queryRaw(manager, 'DELETE FROM sys_user_role WHERE user_id = ?', [id])
+      await queryRaw(manager, 'DELETE FROM sys_user_depart WHERE user_id = ?', [id])
+      await queryRaw(manager, 'DELETE FROM sys_user_post WHERE user_id = ?', [id])
+      await queryRaw(manager, 'DELETE FROM sys_user_tenant WHERE user_id = ?', [id])
+      await queryRaw(manager, 'DELETE FROM sys_user_watermark WHERE user_id = ?', [id])
+      await queryRaw(manager, 'DELETE FROM sys_user_supervise_dept WHERE user_id = ?', [id])
+      await queryRaw(manager, 'DELETE FROM sys_grant WHERE subject_type = ? AND subject_id = ?', ['user', id])
+      // 姓名保留首字便于审计辨认，其余脱敏；其余个人信息直接置空
+      const maskedName = user.realname ? `${user.realname.slice(0, 1)}**` : null
+      await this.repoOf(manager).update(id, {
+        cancelStatus: 1,
+        cancelledAt,
+        cancelReason: reason,
+        status: USER_STATUS.FROZEN,
+        realname: maskedName,
+        phone: null,
+        email: null,
+        telephone: null,
+        workNo: null,
+        avatar: null,
+        birthday: null,
+        bio: null,
+        departIds: null,
+        orgCode: null,
+        isTenantAdmin: 0,
+        updateTime: cancelledAt
+      } as unknown as QueryDeepPartialEntity<UserEntity>)
+    })
+    this.authUserCache.invalidate(id)
+    this.tenantAccess.invalidate(id)
+    // 权限缓存按角色分片，角色已全部解绑，这里无需逐角色失效
+    await this.onlineService.kickUser(id)
+    this.webhookService.dispatch('user.updated', { id, username: user.username, action: 'cancelled', reason }, { tenantId: 0 })
+    return { id, cancelledAt }
   }
 
   /**
@@ -1610,6 +1707,10 @@ export class UserService extends BaseService<UserEntity> {
     const recycled = await this.repository.findOne({ where: { id, delFlag: 1 } })
     if (!recycled) {
       throw new NotFoundException('回收站中没有该用户（可能已被恢复）')
+    }
+    // 注销是终态：注销账号 del_flag 始终为 0，正常不会进回收站；这里防御历史数据/手工改库的情况
+    if (Number(recycled.cancelStatus) === 1) {
+      throw new BizException(BizErrorCode.BUSINESS_ERROR, '账号已注销，不可恢复')
     }
     const liveSameName = await this.repository.findOne({ where: { username: recycled.username, delFlag: 0 } })
     if (liveSameName && liveSameName.id !== id) {
@@ -1988,6 +2089,12 @@ export class UserService extends BaseService<UserEntity> {
     delete data.level
     // 平台管理员标记只能走 setPlatformAdmin：混进通用更新接口等于把「租户→平台」的提权口子开给所有能改用户的人
     delete data.isPlatformAdmin
+    // 在职/注销状态只能走各自的独立端点，防止通用更新旁路（同 status 的治理口径）
+    delete data.employmentStatus
+    delete data.resignedAt
+    delete data.cancelStatus
+    delete data.cancelledAt
+    delete data.cancelReason
   }
 
   /**

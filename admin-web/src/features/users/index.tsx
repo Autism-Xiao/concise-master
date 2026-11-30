@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { DataTable, DataTablePagination, DataTableViewOptions, useServerTable, type ServerTableQuery } from '@/components/data-table'
+import { DataTablePagination, useServerTable, type ServerTableQuery } from '@/components/data-table'
 import { hasPermission } from '@/lib/auth'
 import { UserFormDrawer } from './components/user-form-drawer'
 import { UserWatermarkDialog } from './components/user-watermark-dialog'
@@ -25,11 +25,14 @@ import { BatchRolesDialog } from './components/batch-roles-dialog'
 import { SuperviseDeptsDialog } from './components/supervise-depts-dialog'
 import { UserPersonalMenusDialog } from './components/user-personal-menus-dialog'
 import { UserDetailPanel } from './components/user-detail-panel'
+import { UserCardList } from './components/user-card-list'
+import { fetchOnlineUsers } from '@/features/ops/online/api'
 import { BATCH_WATERMARK_MODE_LABEL, BatchWatermarkDialog } from './components/batch-watermark-dialog'
 import {
   batchAssignRoles,
   batchUpdateUsersStatus,
   batchUpdateUsersWatermark,
+  cancelUser,
   createUser,
   deleteUser,
   deleteUsers,
@@ -42,6 +45,7 @@ import {
   setUserPlatformAdmin,
   unlockUser,
   updateUser,
+  updateUserEmploymentStatus,
   updateUserStatus,
   userStatusMap,
   type BatchWatermarkMode,
@@ -52,7 +56,7 @@ import { withOperationLog } from '@/features/system/log/api'
 import { fetchGrants, type Grant } from '@/features/system/grant/api'
 import { fetchMenus } from '@/features/system/menu/api'
 import { toastBatchResult } from '@/lib/batch-delete'
-import { buildUserColumns, columnLabels } from './user-columns'
+import { buildUserColumns } from './user-columns'
 
 export function UsersPage() {
   /** 状态筛选：交给接口（serverStatus 为空串表示不筛） */
@@ -68,6 +72,8 @@ export function UsersPage() {
   const superviseDeptEnabled = useFeature('rbac.superviseDept')
   /** 用户 id → 生效中的个人授权菜单名（一次批量拉取，供列表列展示；弹窗内再按需拉详情） */
   const [personalMenus, setPersonalMenus] = useState<Record<string, string[]>>({})
+  /** 在线用户 id 集合：卡片列表绿点用（一次拉取，页面级刷新） */
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set())
   /** 主从布局：右侧详情选中的用户 id；不手动选时默认当前页第一行 */
   const [activeUserId, setActiveUserId] = useState<string | null>(null)
   /** 重置密码等操作后递增，驱动详情日志区重新加载 */
@@ -78,6 +84,11 @@ export function UsersPage() {
   const [resetResult, setResetResult] = useState<{ username: string; password: string } | null>(null)
   /** 冻结/解冻二次确认目标 */
   const [statusTarget, setStatusTarget] = useState<{ user: User; next: 1 | 2 } | null>(null)
+  /** 离职/复职二次确认目标 */
+  const [employmentTarget, setEmploymentTarget] = useState<{ user: User; next: 1 | 2 } | null>(null)
+  /** 注销二次确认目标（终态操作，需填原因） */
+  const [cancelTarget, setCancelTarget] = useState<User | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
   /** 强制下线二次确认目标 */
   const [kickTarget, setKickTarget] = useState<User | null>(null)
   const [recycleOpen, setRecycleOpen] = useState(false)
@@ -136,6 +147,14 @@ export function UsersPage() {
       .catch(() => setPersonalMenus({}))
   }, [])
 
+  /** 在线用户：卡片列表头像绿点；按大页拉取后用 userId 建集合 */
+  useEffect(() => {
+    if (!hasPermission('system:online:list')) return
+    fetchOnlineUsers({ page: 1, pageSize: 1000 })
+      .then(res => setOnlineIds(new Set(res.records.map(s => s.userId))))
+      .catch(() => setOnlineIds(new Set()))
+  }, [refreshToken])
+
   const openCreate = () => {
     setEditing(null)
     setFormOpen(true)
@@ -146,38 +165,47 @@ export function UsersPage() {
     setFormOpen(true)
   }
 
+  /** 表格列与卡片列表共用的操作集合（渲染期对象，handler 取最新闭包） */
+  const listActions = {
+    onSelect: (user: User) => setActiveUserId(user.id),
+    activeUserId: activeUserId ?? undefined,
+    openEdit,
+    onResetPassword: (user: User) => handleResetPassword(user),
+    onUnlock: (user: User) => handleUnlock(user),
+    onPlatformAdmin: (user: User) => handlePlatformAdmin(user),
+    onReload: () => reload(),
+    setWatermarkTarget,
+    setStatusTarget,
+    setEmploymentTarget,
+    setCancelTarget,
+    setKickTarget,
+    setLogTarget,
+    setSuperviseTarget,
+    setPersonalMenusTarget,
+    setVipTarget,
+    setDeleting,
+    superviseDeptEnabled,
+    personalMenus
+  }
+
   const columns = useMemo<ColumnDef<User>[]>(
-    () =>
-      buildUserColumns({
-        onSelect: user => setActiveUserId(user.id),
-        activeUserId: activeUserId ?? undefined,
-        openEdit,
-        onResetPassword: user => handleResetPassword(user),
-        onUnlock: user => handleUnlock(user),
-        onPlatformAdmin: user => handlePlatformAdmin(user),
-        onReload: () => reload(),
-        setWatermarkTarget,
-        setStatusTarget,
-        setKickTarget,
-        setLogTarget,
-        setSuperviseTarget,
-        setPersonalMenusTarget,
-        setVipTarget,
-        setDeleting,
-        superviseDeptEnabled,
-        personalMenus
-      }),
+    () => buildUserColumns(listActions),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handler 均为渲染期闭包取最新值；普通值异步拉到后必须重建列
     [superviseDeptEnabled, personalMenus, activeUserId]
   )
 
   const statusItems = useMemo(() => ({ all: '全部状态', ...Object.fromEntries(Object.entries(userStatusMap).map(([value, { label }]) => [value, label])) }), [])
-  const { table, keyword, setKeyword, loading, booted, error, total, reload, rowSelection, setRowSelection } = useServerTable({
+  const { table, keyword, setKeyword, loading, booted, error, total, reload: reloadPage, rowSelection, setRowSelection } = useServerTable({
     columns,
     query: fetchPage,
     filters: tableFilters,
     getRowId: user => user.id
   })
+  /** 统一刷新：列表 + 详情（详情数据依赖 refreshToken）。所有改动用户数据的操作都走这里，避免列表已更新而详情停留在旧数据。 */
+  const reload = useCallback(() => {
+    setRefreshToken(token => token + 1)
+    void reloadPage()
+  }, [reloadPage])
   /** 当前页行数（导出按钮的可用性判断用，不能用 total —— 空搜索时 total 可能是 0 但列表有行） */
   const pageRows = table.getRowModel().rows
   /** 详情面板当前用户：手动点击账号优先，否则取当前页第一行；翻页后自动跟随 */
@@ -297,7 +325,7 @@ export function UsersPage() {
     withOperationLog(`重置用户「${user.realname || user.username}」的密码`, () => resetUserPassword(user.id))
       .then(result => {
         setResetResult({ username: user.username, password: result.password })
-        setRefreshToken(token => token + 1) // 详情日志区立即看到本次重置记录
+        reload() // 详情日志区立即看到本次重置记录，列表同步刷新
       })
       .catch(e => toastError(e, '重置失败'))
   }
@@ -330,6 +358,43 @@ export function UsersPage() {
       .catch(e => toastError(e, '操作失败'))
       .finally(() => reload())
     setStatusTarget(null)
+  }
+
+  /** 离职/复职确认：离职联动冻结并踢会话，复职恢复可用 */
+  const handleEmploymentChange = () => {
+    const target = employmentTarget
+    if (!target) return
+    const { user, next } = target
+    withOperationLog(`${next === 2 ? '设离职' : '复职'}用户「${user.realname || user.username}」`, () => updateUserEmploymentStatus(user.id, next))
+      .then(result =>
+        toast.success(
+          next === 2
+            ? `已设「${user.username}」为离职，账号冻结并下线 ${result.kicked} 个会话`
+            : `已为「${user.username}」办理复职，账号恢复可用`
+        )
+      )
+      .catch(e => toastError(e, '操作失败'))
+      .finally(() => reload())
+    setEmploymentTarget(null)
+  }
+
+  /** 账户注销确认：终态操作，脱敏+踢会话+不进回收站，需填原因 */
+  const handleCancel = () => {
+    const user = cancelTarget
+    if (!user) return
+    const reason = cancelReason.trim()
+    if (reason.length < 2) {
+      toast.error('请填写注销原因（至少 2 个字）')
+      return
+    }
+    withOperationLog(`注销用户「${user.realname || user.username}」，原因：${reason}`, () => cancelUser(user.id, reason))
+      .then(() => {
+        toast.success(`已注销「${user.username}」，账号不可恢复`)
+        setCancelTarget(null)
+        setCancelReason('')
+        reload()
+      })
+      .catch(e => toastError(e, '注销失败'))
   }
 
   /** 强制下线确认 */
@@ -448,10 +513,9 @@ export function UsersPage() {
                     </SelectContent>
                   </Select>
                   <RefreshButton onClick={() => void reload()} className="ms-auto" />
-                  <DataTableViewOptions table={table} columnLabels={columnLabels} />
                 </div>
 
-                <DataTable table={table} loading={loading} emptyText="没有匹配的用户" />
+                <UserCardList rows={pageRows} table={table} actions={listActions} onlineIds={onlineIds} loading={loading} />
                 <DataTablePagination table={table} />
               </CardContent>
             </Card>
@@ -467,13 +531,15 @@ export function UsersPage() {
             onEdit={openEdit}
             onResetPassword={handleResetPassword}
             onStatus={setStatusTarget}
+            onEmployment={setEmploymentTarget}
+            onCancel={setCancelTarget}
             onKick={setKickTarget}
+            onUnlock={handleUnlock}
             onWatermark={setWatermarkTarget}
             onVip={setVipTarget}
-            onSupervise={setSuperviseTarget}
             onDelete={setDeleting}
             onPlatformAdmin={handlePlatformAdmin}
-            onReload={() => { setRefreshToken(token => token + 1); void reload() }}
+            onReload={reload}
           />
         </div>
 
@@ -581,6 +647,48 @@ export function UsersPage() {
             )
           }
           onConfirm={handleStatusChange}
+        />
+
+        <ConfirmDialog
+          confirmText={employmentTarget?.next === 2 ? '确认离职' : '确认复职'}
+          confirmVariant={employmentTarget?.next === 2 ? 'destructive' : 'default'}
+          open={!!employmentTarget}
+          onOpenChange={v => !v && setEmploymentTarget(null)}
+          title={employmentTarget?.next === 2 ? '确认设为离职？' : '确认办理复职？'}
+          description={
+            employmentTarget?.next === 2 ? (
+              <>即将把用户「{employmentTarget.user.realname || employmentTarget.user.username}」设为<b>离职</b>：账号将被冻结、全部在线会话下线，无法登录。办理复职可恢复。</>
+            ) : (
+              <>即将为「{employmentTarget?.user.realname || employmentTarget?.user.username}」办理复职，账号恢复为正常，可重新登录。</>
+            )
+          }
+          onConfirm={handleEmploymentChange}
+        />
+
+        <ConfirmDialog
+          confirmText="确认注销"
+          confirmVariant="destructive"
+          open={!!cancelTarget}
+          onOpenChange={v => {
+            if (!v) { setCancelTarget(null); setCancelReason('') }
+          }}
+          title="账户注销（不可恢复）"
+          description={
+            <div className="space-y-2">
+              <p>
+                即将注销用户「<b>{cancelTarget?.realname || cancelTarget?.username}</b>」。此操作<b>不可恢复</b>：账号立即冻结并下线、个人信息（姓名/手机/邮箱/工号等）脱敏、权限全部清除，且不进入回收站。
+              </p>
+              <Input
+                autoFocus
+                value={cancelReason}
+                onChange={e => setCancelReason(e.target.value)}
+                placeholder="请填写注销原因（至少 2 个字，必填留痕）"
+                className="h-9 text-sm"
+                onKeyDown={e => { if (e.key === 'Enter') handleCancel() }}
+              />
+            </div>
+          }
+          onConfirm={handleCancel}
         />
 
         <ConfirmDialog

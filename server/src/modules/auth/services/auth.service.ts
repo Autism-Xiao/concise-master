@@ -219,6 +219,10 @@ export class AuthService {
         throw new BizException(BizErrorCode.LOGIN_FAILED, '用户名或密码错误', HttpStatus.UNAUTHORIZED)
       }
 
+      // 注销是终态：优先于冻结判断给出明确提示（注销账号 status 也被置为冻结，双保险）
+      if (Number((user as typeof user & { cancelStatus?: number }).cancelStatus) === 1) {
+        throw new BizException(BizErrorCode.ACCOUNT_DISABLED, '账号已注销，无法登录', HttpStatus.FORBIDDEN)
+      }
       if (user.status !== USER_STATUS.NORMAL) {
         throw new BizException(BizErrorCode.ACCOUNT_DISABLED, '账号已被冻结，请联系管理员', HttpStatus.FORBIDDEN)
       }
@@ -408,6 +412,9 @@ export class AuthService {
     // 冻结账号不得换发新令牌：与登录口径（status===NORMAL）保持一致。
     // 虽然冻结时 setStatus 已 kickUser + 写用户级吊销标记，但那是依赖「冻结动作成功执行」的纵深防线；
     // 手工改库 / 历史数据绕过吊销时，这里作为最后一道闸门直接拒绝。
+    if (Number((user as typeof user & { cancelStatus?: number }).cancelStatus) === 1) {
+      throw new BizException(BizErrorCode.ACCOUNT_DISABLED, '账号已注销，无法登录', HttpStatus.FORBIDDEN)
+    }
     if (user.status !== USER_STATUS.NORMAL) {
       throw new BizException(BizErrorCode.ACCOUNT_DISABLED, '账号已被冻结，请联系管理员', HttpStatus.FORBIDDEN)
     }

@@ -95,6 +95,35 @@ export class UserEntity {
   delFlag: number
 
   /**
+   * 人事状态（与 status 登录可用性正交）：1 在职 / 2 离职。
+   * 离职会联动冻结账号（status=2）+ 踢会话；复职恢复为正常。
+   */
+  @ApiProperty({ description: '在职状态：1 在职 / 2 离职', example: 1, enum: [1, 2] })
+  @Column({ type: 'smallint', nullable: true, default: 1, name: 'employment_status', comment: '在职状态(1-在职,2-离职)' })
+  employmentStatus?: number
+
+  @ApiPropertyOptional({ description: '离职时间（复职后清空）', nullable: true })
+  @Column({ type: 'timestamp', nullable: true, name: 'resigned_at', comment: '离职时间' })
+  resignedAt?: Date | null
+
+  /**
+   * 注销状态：0 正常 / 1 已注销。
+   * 与 del_flag 正交：注销账号不进回收站、不可恢复；出于审计保留行与创建人名字快照，
+   * 但个人敏感信息会在注销时脱敏。登录门禁单独拦截该状态。
+   */
+  @ApiProperty({ description: '注销状态：0 正常 / 1 已注销', example: 0, enum: [0, 1] })
+  @Column({ type: 'smallint', nullable: true, default: 0, name: 'cancel_status', comment: '注销状态(0-正常,1-已注销)' })
+  cancelStatus?: number
+
+  @ApiPropertyOptional({ description: '注销时间', nullable: true })
+  @Column({ type: 'timestamp', nullable: true, name: 'cancelled_at', comment: '注销时间' })
+  cancelledAt?: Date | null
+
+  @ApiPropertyOptional({ description: '注销原因', nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'cancel_reason', comment: '注销原因' })
+  cancelReason?: string | null
+
+  /**
    * 平台管理员标志（多租户身份分层的唯一依据）
    *
    * 为什么不看 role_code：sys_role 是**租户级**表，任何租户都能建出 admin/superadmin 编码的角色，

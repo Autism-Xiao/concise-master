@@ -54,6 +54,8 @@ export interface UserColumnsActions {
   onReload: () => void
   setWatermarkTarget: (user: User | null) => void
   setStatusTarget: (target: { user: User; next: 1 | 2 } | null) => void
+  setEmploymentTarget: (target: { user: User; next: 1 | 2 } | null) => void
+  setCancelTarget: (user: User | null) => void
   setKickTarget: (user: User | null) => void
   setLogTarget: (user: User | null) => void
   setSuperviseTarget: (user: User | null) => void

@@ -14,7 +14,9 @@ import { formatDateTime } from '../../utils/date.util'
 import { setDownloadHeaders } from '../../utils/download.util'
 import { buildImportTemplateXlsx } from '../../utils/xlsx.util'
 import { BatchAssignRolesDto, BatchUserStatusDto, UpdateAvatarDto } from './dto/batch-user.dto'
+import { CancelAccountDto } from './dto/cancel-account.dto'
 import { CreateUserDto } from './dto/create-user.dto'
+import { UpdateEmploymentStatusDto } from './dto/update-employment-status.dto'
 import { QueryUserDto } from './dto/query-user.dto'
 import { ResetUserPasswordDto } from './dto/reset-user-password.dto'
 import { RestoreUserDto } from './dto/restore-user.dto'
@@ -341,6 +343,29 @@ export class UserV1Controller {
   @Put(':id/status')
   setStatus(@Param('id') id: string, @Body() dto: UpdateUserStatusDto) {
     return this.userService.setStatus(id, dto.status)
+  }
+
+  @ApiOperation({
+    summary: '设离职/复职（v1）',
+    description: 'employmentStatus：1 在职（复职）/ 2 离职；离职联动冻结账号并踢全部会话，复职恢复为正常；内置 admin 不可离职；注销账号不可操作；需 system:user:update'
+  })
+  @OperLog('用户管理')
+  @Perms('system:user:update')
+  @Put(':id/employment-status')
+  setEmploymentStatus(@Param('id') id: string, @Body() dto: UpdateEmploymentStatusDto) {
+    return this.userService.setEmploymentStatus(id, dto.employmentStatus)
+  }
+
+  @ApiOperation({
+    summary: '账户注销（v1，终态不可恢复）',
+    description:
+      '注销需填原因；置 cancel_status=1 + 冻结、踢全部会话、清关联并脱敏手机号/邮箱/工号等个人信息；不进回收站不可恢复；内置 admin 不可注销；需 system:user:update'
+  })
+  @OperLog('用户管理')
+  @Perms('system:user:update')
+  @Post(':id/cancel')
+  cancelAccount(@Param('id') id: string, @Body() dto: CancelAccountDto) {
+    return this.userService.cancelAccount(id, dto.reason)
   }
 
   @ApiOperation({

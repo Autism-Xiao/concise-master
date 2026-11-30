@@ -24,8 +24,18 @@ export interface User {
   /** 头像相对路径；null / 缺省 = 系统默认头像 */
   avatar?: string | null
   birthday?: string
-  /** 1 正常 / 2 冻结 */
+  /** 1 正常 / 2 冻结（登录可用性维度） */
   status: number
+  /** 在职状态：1 在职 / 2 离职（人事维度，与 status 正交；离职联动冻结） */
+  employmentStatus?: number
+  /** 离职时间（复职后清空） */
+  resignedAt?: string | null
+  /** 注销状态：1 已注销（终态，不进回收站、不可恢复） */
+  cancelStatus?: number
+  /** 注销时间 */
+  cancelledAt?: string | null
+  /** 注销原因 */
+  cancelReason?: string | null
   createTime?: string
   /** 个人简介（个人资料页可自助编辑，255 字符） */
   bio?: string | null
@@ -285,6 +295,17 @@ export function fetchUserDetail(id: string): Promise<User> {
   return getApiResult<User>(`/backend-api/v1/users/${id}`)
 }
 
+/* ---------- 所属部门（sys_user_depart，多对多；顺序即主次） ---------- */
+
+/** 绑定用户所属部门（全量覆盖；数组顺序即主次，第一个为主部门，同步 depart_ids 与 org_code） */
+export function assignUserDepts(id: string, deptIds: string[]): Promise<User> {
+  return getApiResult<User>(`/backend-api/v1/users/${id}/depts`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deptIds })
+  })
+}
+
 /* ---------- 管辖部门（ReBAC 监管数据权限） ---------- */
 
 /** 读取用户当前租户下被授权监管的部门 id（配置回显用） */
@@ -324,6 +345,27 @@ export function updateUserStatus(id: string, status: 1 | 2): Promise<{ status: n
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status })
+  })
+}
+
+/** 设离职/复职：1 在职（复职）/ 2 离职；离职联动冻结并踢会话，复职恢复为正常 */
+export function updateUserEmploymentStatus(
+  id: string,
+  employmentStatus: 1 | 2
+): Promise<{ employmentStatus: number; status: number; kicked: number }> {
+  return getApiResult<{ employmentStatus: number; status: number; kicked: number }>(`/backend-api/v1/users/${id}/employment-status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ employmentStatus })
+  })
+}
+
+/** 账户注销（终态不可恢复）：需填原因，后端脱敏个人信息、踢会话、清关联，不进回收站 */
+export function cancelUser(id: string, reason: string): Promise<{ id: string; cancelledAt: string }> {
+  return getApiResult<{ id: string; cancelledAt: string }>(`/backend-api/v1/users/${id}/cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason })
   })
 }
 
@@ -468,3 +510,12 @@ export const userStatusMap: Record<number, { label: string; className: string }>
   1: { label: '正常', className: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
   2: { label: '冻结', className: 'bg-destructive/15 text-destructive' }
 }
+
+/** 在职状态映射（人事维度，与 status 正交）：1 在职 / 2 离职 */
+export const employmentStatusMap: Record<number, { label: string; className: string }> = {
+  1: { label: '在职', className: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' },
+  2: { label: '离职', className: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' }
+}
+
+/** 注销态徽标（终态；注销账号保留行做审计，列表/详情都应显著标注） */
+export const cancelledBadge = { label: '已注销', className: 'bg-muted text-muted-foreground line-through' }
