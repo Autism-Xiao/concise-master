@@ -206,6 +206,13 @@ export class GrantV1Controller {
 
   /* ---------------------------- 数据规则 ---------------------------- */
 
+  @ApiOperation({ summary: '数据规则可用资源列表', description: '需 system:rule:list；返回资源标识与可过滤字段' })
+  @Perms('system:rule:list')
+  @Get('data-rule-resources')
+  listRuleResources() {
+    return this.grantService.listResources()
+  }
+
   @ApiOperation({ summary: '数据规则列表', description: '需 system:rule:list' })
   @Perms('system:rule:list')
   @Get('data-rules')

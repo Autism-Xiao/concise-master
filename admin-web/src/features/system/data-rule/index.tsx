@@ -14,7 +14,16 @@ import { DataTable, DataTableColumnHeader, DataTablePagination, DataTableViewOpt
 import { hasPermission } from '@/lib/auth'
 import { toastError } from '@/lib/toast-error'
 import { withOperationLog } from '@/features/system/log/api'
-import { createDataRule, deleteDataRule, fetchDataRules, updateDataRule, type DataRule, type DataRuleWritePayload } from './api'
+import {
+  createDataRule,
+  deleteDataRule,
+  fetchDataRuleResources,
+  fetchDataRules,
+  updateDataRule,
+  type DataRule,
+  type DataRuleResource,
+  type DataRuleWritePayload
+} from './api'
 import { DataRuleFormDialog } from './components/data-rule-form-dialog'
 
 const columnLabels: Record<string, string> = {
@@ -37,6 +46,7 @@ const OPERATOR_LABELS: Record<string, string> = {
 
 export function DataRulePage() {
   const [list, setList] = useState<DataRule[] | null>(null)
+  const [resources, setResources] = useState<DataRuleResource[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [booted, setBooted] = useState(false)
@@ -60,7 +70,15 @@ export function DataRulePage() {
 
   useEffect(load, [load])
 
+  useEffect(() => {
+    fetchDataRuleResources().then(setResources).catch(() => setResources([]))
+  }, [])
+
   const rules = useMemo(() => list ?? [], [list])
+  const resourceItems = useMemo(
+    () => ({ all: '全部资源', ...Object.fromEntries(resources.map(item => [item.code, item.label])) }),
+    [resources]
+  )
 
   const openCreate = () => {
     setEditing(null)
@@ -228,15 +246,16 @@ export function DataRulePage() {
               <div className="relative w-full max-w-xs">
                 <Input placeholder="搜索规则名称 / 字段" value={keyword} onChange={e => setKeyword(e.target.value)} />
               </div>
-              <Select value={resourceFilter} onValueChange={setResourceFilter} items={{ all: '全部资源', biz_order: '订单', customer: '客户', supplier: '供应商' }}>
+              <Select value={resourceFilter} onValueChange={setResourceFilter} items={resourceItems}>
                 <SelectTrigger className="h-9 w-32">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">全部资源</SelectItem>
-                  <SelectItem value="biz_order">订单</SelectItem>
-                  <SelectItem value="customer">客户</SelectItem>
-                  <SelectItem value="supplier">供应商</SelectItem>
+                  {Object.entries(resourceItems).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <Select value={actionFilter} onValueChange={setActionFilter} items={{ all: '全部动作', ...ACTION_LABELS }}>

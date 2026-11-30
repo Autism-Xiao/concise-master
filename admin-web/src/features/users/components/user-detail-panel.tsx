@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
@@ -29,7 +30,7 @@ import {
 } from 'lucide-react'
 import { fetchMenus, type Menu } from '@/features/system/menu/api'
 import { fetchDataRules, type DataRule } from '@/features/system/data-rule/api'
-import { fetchRoleOptions, type Role } from '@/features/system/role/api'
+import { fetchRoleMenuIds, fetchRoleOptions, type Role } from '@/features/system/role/api'
 import {
   createGrant,
   deleteGrant,
@@ -126,6 +127,7 @@ function describeRule(rule?: DataRule | null): string {
  */
 export function UserDetailPanel(props: UserDetailPanelProps) {
   const { user, refreshToken, superviseDeptEnabled, onEdit, onResetPassword, onStatus, onEmployment, onCancel, onKick, onUnlock, onWatermark, onVip, onDelete, onPlatformAdmin, onReload } = props
+  const navigate = useNavigate()
   const [tab, setTab] = useState<'basic' | 'permission'>('basic')
   const [detail, setDetail] = useState<User | null>(null)
   const [loading, setLoading] = useState(false)
@@ -139,6 +141,8 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   /** 权限配置 Tab：角色列表、数据规则表（用于把 grant.ruleId 翻译成中文规则名） */
   const [roles, setRoles] = useState<Role[]>([])
   const [dataRules, setDataRules] = useState<DataRule[]>([])
+  /** 角色已授予的菜单/按钮 id（用于菜单树标记"已由角色授予"，避免重复授权） */
+  const [roleGrantedIds, setRoleGrantedIds] = useState<string[]>([])
   /** 部门树：全部部门选项（供管辖部门树用）+ 管辖部门勾选 */
   const [allDepts, setAllDepts] = useState<DeptOption[]>([])
   const [superviseDeptIds, setSuperviseDeptIds] = useState<string[]>([])
@@ -214,6 +218,11 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const ruleById = useMemo(() => new Map(dataRules.map(rule => [rule.id, rule])), [dataRules])
   /** 数据权限：带 ruleId 的个人授权（数据规则是全局的，主体绑定在 grant.ruleId 上） */
   const dataGrants = useMemo(() => (grants ?? []).filter(grant => !!grant.ruleId), [grants])
+  /** 生效中的数据规则条数（status=1 且未过期）：命中即覆盖角色档位与管辖部门 */
+  const activeDataRuleCount = useMemo(
+    () => dataGrants.filter(grant => grant.status === 1 && !(grant.expireAt && new Date(grant.expireAt).getTime() < now)).length,
+    [dataGrants, now]
+  )
   /** 菜单权限：不带 ruleId 的个人授权 */
   const menuGrants = useMemo(() => (grants ?? []).filter(grant => !grant.ruleId), [grants])
   const filteredMenuGrants = useMemo(() => {
@@ -248,6 +257,21 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   /** 管辖部门只在角色 2/3 档生效；1 全量不过滤、4 仅本人，勾了也不起作用 */
   const superviseScopeActive = roleDataScope === 2 || roleDataScope === 3
 
+  /** 角色已授予的菜单 id：并发拉取当前用户的每个角色，用于菜单树标记避免重复授权 */
+  const userRoleIds = useMemo(() => (current?.roles ?? []).map(role => role.id), [current?.roles])
+  const userRoleIdsKey = userRoleIds.join(',')
+  useEffect(() => {
+    const ids = userRoleIdsKey ? userRoleIdsKey.split(',') : []
+    if (ids.length === 0) { setRoleGrantedIds([]); return }
+    let cancelled = false
+    Promise.all(ids.map(id => fetchRoleMenuIds(id).catch(() => [] as string[])))
+      .then(groups => {
+        if (cancelled) return
+        setRoleGrantedIds(Array.from(new Set(groups.flat())))
+      })
+    return () => { cancelled = true }
+  }, [userRoleIdsKey])
+
   const submitGrant = (values: GrantWritePayload, options?: { continueAfterSave?: boolean }) => {
     const editing = editingGrant
     const request = editing ? updateGrant(editing.id, values) : createGrant(values)
@@ -272,6 +296,13 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
     deleteGrant(grant.id)
       .then(() => { toast.success('授权已删除'); loadGrants(); onReload() })
       .catch(e => toastError(e, '删除授权失败'))
+  }
+
+  /** 编辑数据规则：规则是全局的，改了会影响所有引用者，确认后跳转到数据规则页 */
+  const editDataRule = (grant: Grant) => {
+    const ruleName = ruleNameById.get(grant.ruleId!) ?? grant.ruleId ?? '该规则'
+    if (!window.confirm(`数据规则「${ruleName}」是全局规则，修改会影响所有引用它的授权。确认前往数据规则页编辑？`)) return
+    void navigate({ to: '/system/data-rule' })
   }
 
   /** 菜单树勾选即落库：新增/移除 sys_grant，理由使用快捷授权默认值，到期可在明细里再改 */
@@ -491,22 +522,22 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
             <div className="bg-primary/5 rounded-md border p-3 text-xs">
               <p className="font-medium">当前权限 = 角色基础权限 ∪ 个人例外授权</p>
               <p className="text-muted-foreground mt-1 leading-relaxed">
-                角色权限来自系统分配，本页只做只读展示；个人菜单/数据授权只做额外新增，不会减少或覆盖角色已有权限。若需收紧权限，请到角色管理或数据规则中调整。
+                分两层：功能权限（菜单/按钮）来自角色 + 个人菜单授权并集，只增不减；数据权限按下方的生效链计算。
               </p>
               <div className="border-border/60 mt-2 border-t pt-2">
-                <p className="text-muted-foreground font-medium">数据范围生效链</p>
+                <p className="text-muted-foreground font-medium">数据权限生效链（自上而下，上层生效即覆盖下层）</p>
                 <p className="text-muted-foreground mt-1 leading-relaxed">
-                  角色数据范围（基础） → 管辖部门（仅「本部门」档补充） → 个人数据规则（命中即覆盖前两者）
+                  个人数据规则（命中即覆盖） → 角色数据范围补充 / 管辖部门（仅「本部门」档） → 角色 data_scope（基础档）
                 </p>
                 <p className="text-muted-foreground mt-1 leading-relaxed">
-                  说明：个人数据规则一旦命中，将完全替代角色档位与管辖部门，请按此顺序配置避免重复设置。
+                  说明：个人数据规则一旦命中，将完全替代角色档位与管辖部门，二者无需重复配置。
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b pb-3">
               <span className="text-muted-foreground text-xs">角色（系统分配）<strong className="text-foreground ml-1 text-sm tabular-nums">{current.roles?.length ?? 0}</strong></span>
               <span className="text-muted-foreground text-xs">个人菜单授权（例外）<strong className="text-foreground ml-1 text-sm tabular-nums">{menuGrants.length}</strong></span>
-              <span className="text-muted-foreground text-xs">个人数据授权（例外）<strong className="text-foreground ml-1 text-sm tabular-nums">{dataGrants.length}</strong></span>
+              <span className="text-muted-foreground text-xs">个人数据规则（覆盖角色范围）<strong className="text-foreground ml-1 text-sm tabular-nums">{dataGrants.length}</strong></span>
               <span className="text-muted-foreground ml-auto text-right text-[11px]">个人授权只增不减，不覆盖角色</span>
             </div>
 
@@ -540,7 +571,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
               <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-2">
                 <div>
                   <h4 className="flex items-center gap-2 text-sm font-medium">
-                    数据范围（管辖部门）
+                    角色数据范围补充（管辖部门）
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-normal ${superviseScopeActive ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
                       当前角色：{DATA_SCOPE_LABELS[roleDataScope]}
                     </span>
@@ -560,6 +591,16 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                   </p>
                 ) : (
                   <>
+                    {activeDataRuleCount > 0 && (
+                      <div className="mb-2 rounded-md border border-violet-500/40 bg-violet-500/5 px-3 py-2 text-xs">
+                        <p className="text-violet-700 dark:text-violet-400 font-medium">
+                          该用户已有 {activeDataRuleCount} 条生效中的数据规则，此树暂不生效
+                        </p>
+                        <p className="text-muted-foreground mt-1 text-[11px]">
+                          个人数据规则命中后会完全覆盖角色数据范围与管辖部门；如需使用此树，请先移除下方的数据规则
+                        </p>
+                      </div>
+                    )}
                     {!superviseScopeActive && (
                       <div className="mb-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
                         <p className="text-amber-700 dark:text-amber-400 font-medium">
@@ -589,10 +630,10 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                 <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-2">
                   <div>
                     <h4 className="flex items-center gap-2 text-sm font-medium">
-                      个人数据授权
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-normal text-amber-600 dark:text-amber-400">例外</span>
+                      个人数据规则（覆盖角色范围）
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-normal text-amber-600 dark:text-amber-400">覆盖</span>
                     </h4>
-                    <p className="text-muted-foreground mt-0.5 text-xs">在角色数据范围之外单独追加的例外授权，须填写理由、可设到期；只增不减</p>
+                    <p className="text-muted-foreground mt-0.5 text-xs">命中后覆盖角色数据范围与管辖部门，须填写理由、可设到期；规则来自系统数据规则配置</p>
                   </div>
                   {hasPermission('system:grant:write') && (
                     <Button size="sm" variant="outline" onClick={() => { setEditingGrant(null); setGrantMode('data'); setGrantFormKey(key => key + 1); setGrantFormOpen(true) }}>新增数据授权</Button>
@@ -631,7 +672,12 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                             </span>
                           )}
                         </div>
-                        <p className="text-muted-foreground pl-0.5 text-[11px]">{describeRule(ruleById.get(grant.ruleId!))}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-muted-foreground pl-0.5 text-[11px]">{describeRule(ruleById.get(grant.ruleId!))}</p>
+                          {hasPermission('system:rule:write') && (
+                            <Button variant="link" size="sm" className="h-5 shrink-0 px-0.5 text-[11px]" onClick={() => editDataRule(grant)}>编辑规则</Button>
+                          )}
+                        </div>
                         <p className="text-muted-foreground pl-0.5 text-[11px]">权限点：{menuNameById.get(grant.permissionId) ?? grant.permissionId}</p>
                         {expandDataGrants && (
                           <p className="text-muted-foreground mt-1 pl-5 text-[11px]">
@@ -660,6 +706,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                   <MenuGrantTree
                     menus={menus}
                     checkedIds={menuGrants.map(grant => grant.permissionId)}
+                    roleGrantedIds={roleGrantedIds}
                     onChange={applyMenuGrantChange}
                     readOnly={!hasPermission('system:grant:write') || savingMenuGrants}
                   />

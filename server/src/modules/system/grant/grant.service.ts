@@ -5,6 +5,7 @@ import { DataSource, In, Repository } from 'typeorm'
 
 import { TenantContext } from '../../../shared/tenant/tenant.context'
 import { selectRulesByAction, type DataAction, type PolicyActor, type ResolvedRule } from '../../../shared/permission/data-policy.util'
+import { RESOURCE_REGISTRY, resolveResourceFields, type ResourceOption } from '../../../shared/permission/resource-registry'
 import { DataRuleEntity } from './entities/data-rule.entity'
 import { GrantEntity } from './entities/grant.entity'
 
@@ -276,6 +277,18 @@ export class GrantService {
   }
 
   /* ============================ 规则管理 ============================ */
+
+  /** 可用资源列表（供前端下拉）：资源标识 / 展示名 / 归属列 / 可过滤字段 */
+  listResources(): ResourceOption[] {
+    const findMetadata = (resource: string) =>
+      this.dataSource.entityMetadatas.find(meta => meta.tableName === resource || meta.name === resource)
+    return Object.entries(RESOURCE_REGISTRY).map(([code, definition]) => ({
+      code,
+      label: definition.label,
+      ownerColumn: definition.ownerColumn,
+      fields: resolveResourceFields(findMetadata, code)
+    }))
+  }
 
   async listRules(resource?: string): Promise<DataRuleEntity[]> {
     const qb = this.ruleRepo.createQueryBuilder('r').where('r.del_flag = 0')

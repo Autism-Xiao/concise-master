@@ -209,11 +209,17 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
               </SelectTrigger>
               <SelectContent>
                 {!isDataMode && <SelectItem value="none">不绑定规则</SelectItem>}
-                {rules.map(rule => (
-                  <SelectItem key={rule.id} value={rule.id}>
-                    {rule.name}
-                  </SelectItem>
-                ))}
+                {rules.length === 0 ? (
+                  <div className="text-muted-foreground px-2 py-3 text-center text-xs">
+                    暂无可用的数据规则，请先到「系统管理 → 数据规则」创建
+                  </div>
+                ) : (
+                  rules.map(rule => (
+                    <SelectItem key={rule.id} value={rule.id}>
+                      {rule.name}
+                    </SelectItem>
+                  ))
+                )}
               </SelectContent>
             </Select>
             <p className="text-muted-foreground text-xs">

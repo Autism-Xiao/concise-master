@@ -1,5 +1,22 @@
 import { getApiResult } from '@/lib/http'
 
+/** 数据规则可用资源（来自后端资源注册表） */
+export interface DataRuleResource {
+  /** 资源标识：biz_order / customer / supplier */
+  code: string
+  /** 展示名：订单 / 客户 / 供应商 */
+  label: string
+  /** self / dept 运算符使用的归属列 */
+  ownerColumn: string
+  /** 可被引用的实体属性名 */
+  fields: string[]
+}
+
+/** 获取可用资源列表（新增业务模块只需后端注册表加一行，前端自动出现） */
+export function fetchDataRuleResources(): Promise<DataRuleResource[]> {
+  return getApiResult<DataRuleResource[]>('/backend-api/v1/data-rule-resources')
+}
+
 /** 后端 sys_data_rule 实体 */
 export interface DataRule {
   id: string

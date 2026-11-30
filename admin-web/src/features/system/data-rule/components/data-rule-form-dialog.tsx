@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AppFormDialog } from '@/components/app-form-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FieldError, intRange, requiredWith, maxLength, useFieldErrors } from '@/lib/form-validation'
-import type { DataRule, DataRuleWritePayload } from '../api'
+import { fetchDataRuleResources, type DataRule, type DataRuleResource, type DataRuleWritePayload } from '../api'
 
 interface DataRuleFormDialogProps {
   open: boolean
@@ -36,7 +36,6 @@ const emptyForm: FormState = {
   priority: 100
 }
 
-const RESOURCE_ITEMS: Record<string, string> = { biz_order: '订单', customer: '客户', supplier: '供应商' }
 const ACTION_ITEMS: Record<string, string> = { all: '读写通用', read: '仅查询', write: '仅新增/修改', delete: '仅删除' }
 const OPERATOR_ITEMS: Record<string, string> = {
   eq: '等于',
@@ -68,7 +67,18 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
         }
       : emptyForm
   )
+  const [resources, setResources] = useState<DataRuleResource[]>([])
   const { errors, runValidation, clearError } = useFieldErrors()
+
+  useEffect(() => {
+    fetchDataRuleResources().then(setResources).catch(() => setResources([]))
+  }, [])
+
+  const resourceItems = useMemo(
+    () => Object.fromEntries(resources.map(item => [item.code, item.label])),
+    [resources]
+  )
+  const selectedResource = resources.find(item => item.code === form.resource)
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm(prev => ({ ...prev, [key]: value }))
@@ -123,14 +133,17 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
         </div>
         <div className="space-y-2">
           <Label>资源</Label>
-          <Select value={form.resource || undefined} items={RESOURCE_ITEMS} onValueChange={value => set('resource', value)}>
+          <Select value={form.resource || undefined} items={resourceItems} onValueChange={value => set('resource', value)}>
             <SelectTrigger>
               <SelectValue placeholder="选择资源" />
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(RESOURCE_ITEMS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}（{value}）
+              {resources.length === 0 && (
+                <p className="text-muted-foreground px-2 py-4 text-center text-xs">暂无可用资源</p>
+              )}
+              {resources.map(item => (
+                <SelectItem key={item.code} value={item.code}>
+                  {item.label}（{item.code}）
                 </SelectItem>
               ))}
             </SelectContent>
@@ -181,9 +194,19 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
             value={form.ruleField}
             onChange={e => set('ruleField', e.target.value)}
             placeholder="如 id / createBy / amount"
+            list="data-rule-field-options"
             aria-invalid={!!errors.ruleField}
           />
-          <p className="text-muted-foreground text-xs">必须是实体属性名；self / dept 会自动落到归属列 createBy。</p>
+          <datalist id="data-rule-field-options">
+            {(selectedResource?.fields ?? []).map(field => (
+              <option key={field} value={field} />
+            ))}
+          </datalist>
+          <p className="text-muted-foreground text-xs">
+            必须是实体属性名；self / dept 会自动落到归属列
+            {selectedResource ? ` ${selectedResource.ownerColumn}` : '（创建人）'}。
+            {selectedResource && `可选字段：${selectedResource.fields.join(' / ') || '（暂无）'}`}
+          </p>
           <FieldError message={errors.ruleField} />
         </div>
         <div className="space-y-2">

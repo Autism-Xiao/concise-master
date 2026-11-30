@@ -16,6 +16,8 @@ interface MenuGrantTreeProps {
   menus: Menu[]
   /** 当前用户的个人菜单授权 permissionId 列表 */
   checkedIds: string[]
+  /** 角色已授予的菜单/按钮 id（只做标记，不参与勾选；提示"已由角色授予"避免重复授权） */
+  roleGrantedIds?: string[]
   /** 勾选变化：返回新的个人授权 id 列表，以及本次新增/移除的差量 */
   onChange: (nextIds: string[], changes: MenuGrantChanges) => void
   readOnly?: boolean
@@ -54,11 +56,12 @@ function collectSelectableIds(node: MenuNode): string[] {
  * 个人菜单授权树：从系统菜单中勾选，勾选变化由父组件直接落库。
  * 与部门树的区别：目录不可单独授权，勾选目录=勾选其下全部菜单/按钮。
  */
-export function MenuGrantTree({ menus, checkedIds, onChange, readOnly, placeholder = '搜索菜单或权限点', className }: MenuGrantTreeProps) {
+export function MenuGrantTree({ menus, checkedIds, roleGrantedIds = [], onChange, readOnly, placeholder = '搜索菜单或权限点', className }: MenuGrantTreeProps) {
   const [keyword, setKeyword] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const tree = useMemo(() => buildTree(menus), [menus])
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds])
+  const roleGrantedSet = useMemo(() => new Set(roleGrantedIds), [roleGrantedIds])
 
   const matchesKeyword = (node: MenuNode): boolean => {
     const kw = keyword.trim().toLowerCase()
@@ -123,6 +126,9 @@ export function MenuGrantTree({ menus, checkedIds, onChange, readOnly, placehold
               aria-label={node.name}
             />
             <span className={cn('truncate', isDirectory && 'font-medium')}>{node.name}</span>
+            {!isDirectory && roleGrantedSet.has(node.id) && (
+              <span className="shrink-0 rounded bg-blue-500/15 px-1 py-0.5 text-[10px] text-blue-600 dark:text-blue-400" title="该权限已由角色授予，个人授权无需重复勾选">已由角色授予</span>
+            )}
             {isButton && <span className="bg-muted shrink-0 rounded px-1 py-0.5 font-mono text-[10px]">{node.perms || '按钮'}</span>}
             {!isButton && !isDirectory && node.url && <span className="text-muted-foreground shrink-0 font-mono text-[10px]">{node.url}</span>}
             {state === 'indeterminate' && <span className="text-muted-foreground text-[10px]">部分已选</span>}
