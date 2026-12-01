@@ -19,6 +19,7 @@ import {
   sqlCodegenUniques
 } from '../../shared/database/sql-dialect'
 import { queryRaw } from '../../shared/database/raw-query'
+import { stableMenuId } from '../../shared/database/menu-id.util'
 
 /** 生成脚本的单次执行上限：脚本只做模板字符串拼接与写盘，正常 1s 内完成 */
 const RUN_TIMEOUT_MS = 60_000
@@ -187,7 +188,7 @@ export class CodegenService {
         module: manifest?.module ?? dto.module,
         label: manifest?.label ?? dto.label,
         table: manifest?.table ?? dto.table ?? dto.module,
-        menuId: manifest?.menuId ?? `menu_${dto.module}`,
+        menuId: manifest?.menuId ?? stableMenuId(`menu_${dto.module}`),
         files,
         touched: this.touchedRegistrations(dto.module),
         warnings,
@@ -243,7 +244,7 @@ export class CodegenService {
         module: manifest?.module ?? dto.module,
         label: manifest?.label ?? dto.label,
         table: manifest?.table ?? tableName,
-        menuId: manifest?.menuId ?? `menu_${dto.module}`,
+        menuId: manifest?.menuId ?? stableMenuId(`menu_${dto.module}`),
         created,
         skipped,
         overwritten,

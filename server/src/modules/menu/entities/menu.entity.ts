@@ -11,11 +11,11 @@ import { RoleEntity } from '../../role/entities/role.entity'
  */
 @Entity('sys_permission')
 export class MenuEntity {
-  @ApiProperty({ description: '主键 ID（32 位字符串）', example: 'menu_1' })
+  @ApiProperty({ description: '主键 ID（32 位十六进制字符串）', example: 'cb7a3f950981fc907c47a66e3a530da9' })
   @PrimaryColumn({ type: 'varchar', length: 32, comment: '主键id' })
   id: string
 
-  @ApiPropertyOptional({ description: '父级 ID，null 为顶级', example: 'menu_1', nullable: true })
+  @ApiPropertyOptional({ description: '父级 ID，null 为顶级', example: 'cb7a3f950981fc907c47a66e3a530da9', nullable: true })
   @Column({ type: 'varchar', length: 32, nullable: true, comment: '父id' })
   parentId?: string | null
 

@@ -12,7 +12,7 @@ export class CreateMenuDto {
   @IsIn([0, 1, 2])
   menuType: number
 
-  @ApiPropertyOptional({ description: '父级 ID，不传为顶级', example: 'menu_1' })
+  @ApiPropertyOptional({ description: '父级 ID（32 位十六进制），不传为顶级', example: 'cb7a3f950981fc907c47a66e3a530da9' })
   @IsOptional()
   @IsString()
   parentId?: string | null

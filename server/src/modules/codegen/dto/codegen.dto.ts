@@ -105,7 +105,7 @@ export class PreviewCodegenDto {
   @Matches(/^[a-z][a-z0-9_]{1,63}$/, { message: '表名须为小写蛇形' })
   table?: string
 
-  @ApiPropertyOptional({ description: '菜单挂载的父节点 id，默认 menu_collab', example: 'menu_collab' })
+  @ApiPropertyOptional({ description: '菜单挂载的父节点 id（协同办公）；兼容历史 menu_collab 写法，生成时自动映射为 32 位 hex', example: 'ce34b207af39544492ab14514265557e' })
   @IsOptional()
   @IsString()
   @MaxLength(64)

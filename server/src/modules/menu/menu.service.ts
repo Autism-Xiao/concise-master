@@ -8,6 +8,7 @@ import { BaseService } from '../../helper/crud/base.service'
 import { PermissionCacheService } from '../../shared/permission-cache/permission-cache.service'
 import { GrantService } from '../system/grant/grant.service'
 import { TenantContext } from '../../shared/tenant/tenant.context'
+import { randomId32 } from '../../utils/password.util'
 import { MenuEntity } from './entities/menu.entity'
 import type { PermNodeDto } from './dto/perm-node.dto'
 
@@ -138,9 +139,9 @@ export class MenuService extends BaseService<MenuEntity> {
           }
           kept.push(node.perms)
         } else {
-          // 主键 32 位上限：父 id + perms 清洗后截断 + 时间片，保证不超长且基本可读
-          const cleaned = node.perms.replace(/[^a-zA-Z0-9]/g, '')
-          const newId = `${id}_${cleaned}`.slice(0, 28) + Date.now().toString(36).slice(-4)
+          // 主键统一为 32 位 hex：不能用「父 id + 权限码 + base36 时间片」，
+          // 后者会拼出含 g-z 的伪 32 位 id（如 2e9a47cd...ff92rd），与库内规范不一致
+          const newId = randomId32()
           await repo.insert({
             id: newId,
             parentId: id,

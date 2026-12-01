@@ -34,6 +34,19 @@
  */
 const fs = require('node:fs')
 const path = require('node:path')
+const { createHash } = require('node:crypto')
+
+/**
+ * 历史菜单 id → 32 位 hex 的确定性映射，必须与
+ * src/shared/database/menu-id.util.ts（1795170000000 迁移）保持一致。
+ */
+function stableMenuId(legacyId) {
+  return createHash('md5').update(`menu-id-v1:${legacyId}`).digest('hex')
+}
+/** 传入的父级可能是已规范化的 hex，也可能是历史 menu_* id，统一映射一次 */
+function normalizeMenuRef(id) {
+  return /^[0-9a-f]{32}$/.test(id) ? id : stableMenuId(id)
+}
 
 const args = process.argv.slice(2)
 const DRY_RUN = args.includes('--dry-run')
@@ -94,7 +107,7 @@ const moduleCamel = moduleSnake.replace(/_([a-z])/g, (_, c) => c.toUpperCase())
 const ModulePascal = moduleCamel[0].toUpperCase() + moduleCamel.slice(1)
 const permsPrefix = spec.perms ?? argOf('--perms', moduleSnake)
 const table = spec.table ?? argOf('--table', moduleSnake)
-const menuParent = spec.menuParent ?? argOf('--menu-parent', 'menu_collab')
+const menuParent = normalizeMenuRef(spec.menuParent ?? argOf('--menu-parent', 'menu_collab'))
 const menuSort = Number(spec.sort ?? argOf('--sort', '50'))
 const feIcon = spec.icon ?? argOf('--icon', 'Briefcase')
 const adminRoot = spec.adminRoot ?? argOf('--admin', path.resolve(process.cwd(), '../admin-web'))
@@ -755,11 +768,17 @@ const upSql = `CREATE TABLE IF NOT EXISTS \\\`${table}\\\` (
         KEY \\\`idx_${table}_tenant\\\` (\\\`tenant_id\\\`)${uniqueKeys}
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='${label}'`
 
+// 菜单主键统一 32 位 hex：与库内规范化迁移同一算法，避免生成旧式 menu_* id
+const menuId = stableMenuId(`menu_${moduleSnake}`)
+const menuAddId = stableMenuId(`menu_${moduleSnake}_add`)
+const menuEditId = stableMenuId(`menu_${moduleSnake}_edit`)
+const menuDelId = stableMenuId(`menu_${moduleSnake}_del`)
+
 const menuRows = [
-  `('menu_${moduleSnake}', '${menuParent}', '${label}管理', '/system/${moduleSnake}s', NULL, 1, 1, '${permsPrefix}:list', '0', ${menuSort}, '${feIcon}', 0, 0, 0, 1, '1', 'tenant')`,
-  `('menu_${moduleSnake}_add', 'menu_${moduleSnake}', '新增${label}', NULL, NULL, 1, 2, '${permsPrefix}:add', '0', 1, NULL, 1, 0, 0, 1, '1', 'tenant')`,
-  `('menu_${moduleSnake}_edit', 'menu_${moduleSnake}', '编辑${label}', NULL, NULL, 1, 2, '${permsPrefix}:update', '0', 2, NULL, 1, 0, 0, 1, '1', 'tenant')`,
-  `('menu_${moduleSnake}_del', 'menu_${moduleSnake}', '删除${label}', NULL, NULL, 1, 2, '${permsPrefix}:delete', '0', 3, NULL, 1, 0, 0, 1, '1', 'tenant')`
+  `('${menuId}', '${menuParent}', '${label}管理', '/system/${moduleSnake}s', NULL, 1, 1, '${permsPrefix}:list', '0', ${menuSort}, '${feIcon}', 0, 0, 0, 1, '1', 'tenant')`,
+  `('${menuAddId}', '${menuId}', '新增${label}', NULL, NULL, 1, 2, '${permsPrefix}:add', '0', 1, NULL, 1, 0, 0, 1, '1', 'tenant')`,
+  `('${menuEditId}', '${menuId}', '编辑${label}', NULL, NULL, 1, 2, '${permsPrefix}:update', '0', 2, NULL, 1, 0, 0, 1, '1', 'tenant')`,
+  `('${menuDelId}', '${menuId}', '删除${label}', NULL, NULL, 1, 2, '${permsPrefix}:delete', '0', 3, NULL, 1, 0, 0, 1, '1', 'tenant')`
 ].join(',\n        ')
 
 const menuUpSql = `INSERT IGNORE INTO \`sys_permission\`
@@ -839,8 +858,8 @@ ${alterBlock}    await queryRunner.query(\`
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    // 只回滚生成器写入的 4 个精确菜单节点：绝不用 LIKE 'menu_${moduleSnake}%'（会误删 menu_${moduleSnake}_other 之类）
-    const menuIds = ['menu_${moduleSnake}', 'menu_${moduleSnake}_add', 'menu_${moduleSnake}_edit', 'menu_${moduleSnake}_del']
+    // 只回滚生成器写入的 4 个精确菜单节点：绝不用前缀 LIKE（会误删同模块的其他菜单）
+    const menuIds = ['${menuId}', '${menuAddId}', '${menuEditId}', '${menuDelId}']
     await queryRunner.query(
       "DELETE FROM \`sys_role_permission\` WHERE \`permission_id\` IN (SELECT \`id\` FROM \`sys_permission\` WHERE \`id\` IN ('" + menuIds.join("','") + "'))"
     )
@@ -1414,7 +1433,7 @@ ${
   migrationSkipped
     ? `  1. 本次没有生成迁移文件（表结构与已有迁移一致）；菜单节点若缺失请手写 INSERT`
     : `  1. npx typeorm migration:run
-     （迁移已带上菜单节点 menu_${moduleSnake}（${menuParent} 下，租户级）+ 三个按钮权限${
+     （迁移已带上菜单节点 ${menuId}（${menuParent} 下，租户级）+ 三个按钮权限${
        missingFields.length > 0 ? `，并补齐 ${missingFields.map(field => field.name).join('、')} 等缺失列` : ''
      }）`
 }
@@ -1430,7 +1449,7 @@ if (JSON_OUT) {
       module: moduleSnake,
       label,
       table,
-      menuId: `menu_${moduleSnake}`,
+      menuId,
       created: written,
       skipped: skippedFiles,
       overwritten: overwrittenFiles,
