@@ -255,45 +255,49 @@ tr:hover > .table-sticky-action-popover {
   height: 0;
 }
 
-/* ---------- 全局滚动条：细窄，hover 淡入、离开后渐变消失（VS Code 手感） ----------
+/* ---------- 滚动条：细窄，hover 淡入、离开后渐变消失（VS Code 手感） ----------
    ::-webkit-scrollbar-thumb 不支持 transition / keyframes（浏览器限制），
    所以用 @property 注册可插值的颜色变量，由容器对变量做过渡，thumb 只读变量。
-   规则放在 @layer base：全局生效的同时，Tailwind utilities（如 page-tabs 的
-   [scrollbar-width:none]）仍能按需覆盖个别容器。 */
+   注意：只作用于标记了 data-scroll 的容器（main/tabs/dialog/tree）与侧边栏内容区，
+   不能放宽为全局 * —— 变量插值会让整棵 DOM 每帧重算样式，重页面上点击都会卡顿。 */
 @property --sb-thumb {
   syntax: '<color>';
   inherits: true;
   initial-value: transparent;
 }
 
-@layer base {
-  * {
-    --sb-thumb: transparent;
-    scrollbar-width: thin;
-    scrollbar-color: var(--sb-thumb) transparent;
-    /* 淡出：离开后延迟 400ms，再 900ms 渐变消失（transition 简写顺序：属性 时长 缓动 延迟） */
-    transition: --sb-thumb 900ms ease-out 400ms;
-  }
-  *:hover {
-    /* 淡入：鼠标进入滚动区域时 130ms 快速出现 */
-    --sb-thumb: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
-    transition: --sb-thumb 130ms ease-out;
-  }
-  *::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  /* 滚动条伪元素不支持 transition，颜色动画全部由上面的 --sb-thumb 变量完成 */
-  *::-webkit-scrollbar-thumb {
-    background: var(--sb-thumb);
-    border-radius: 999px;
-  }
-  *::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
-  }
+[data-scroll],
+[data-sidebar='content'] {
+  --sb-thumb: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-thumb) transparent;
+  /* 淡出：离开后延迟 400ms，再 900ms 渐变消失（transition 简写顺序：属性 时长 缓动 延迟） */
+  transition: --sb-thumb 900ms ease-out 400ms;
+}
+[data-scroll]:hover,
+[data-sidebar='content']:hover {
+  /* 淡入：鼠标进入滚动区域时 130ms 快速出现 */
+  --sb-thumb: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+  transition: --sb-thumb 130ms ease-out;
+}
+[data-scroll]::-webkit-scrollbar,
+[data-sidebar='content']::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+[data-scroll]::-webkit-scrollbar-track,
+[data-sidebar='content']::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* 滚动条伪元素不支持 transition，颜色动画全部由上面的 --sb-thumb 变量完成 */
+[data-scroll]::-webkit-scrollbar-thumb,
+[data-sidebar='content']::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb);
+  border-radius: 999px;
+}
+[data-scroll]::-webkit-scrollbar-thumb:hover,
+[data-sidebar='content']::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
 }
 
 /* ---------- 登录页滑动验证码（rc-slider-captcha）视觉对齐设计系统 ----------
