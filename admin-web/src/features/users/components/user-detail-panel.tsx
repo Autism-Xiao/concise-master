@@ -540,15 +540,20 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
             <div className="bg-primary/5 rounded-md border p-3 text-xs">
               <p className="font-medium">当前权限 = 角色基础权限 ∪ 个人例外授权</p>
               <p className="text-muted-foreground mt-1 leading-relaxed">
-                分两层：功能权限（菜单/按钮）来自角色 + 个人菜单授权并集，只增不减；数据权限按下方的生效链计算。
+                下面三项各管一件事，互不冲突：
               </p>
+              <ul className="text-muted-foreground mt-1 space-y-0.5 leading-relaxed">
+                <li>· 个人菜单授权 = 给「入口」：在角色之外额外开放菜单/按钮，只增不减；</li>
+                <li>· 管辖部门 = 给「数据范围」：只在角色为「本部门 / 本部门及以下」档时，额外可见这些部门成员创建的数据；</li>
+                <li>· 个人数据规则 = 覆盖「数据范围」：命中后完全替代角色档位与管辖部门，与菜单授权无关。</li>
+              </ul>
               <div className="border-border/60 mt-2 border-t pt-2">
                 <p className="text-muted-foreground font-medium">数据权限生效链（自上而下，上层生效即覆盖下层）</p>
                 <p className="text-muted-foreground mt-1 leading-relaxed">
                   个人数据规则（命中即覆盖） → 角色数据范围补充 / 管辖部门（仅「本部门」档） → 角色 data_scope（基础档）
                 </p>
                 <p className="text-muted-foreground mt-1 leading-relaxed">
-                  说明：个人数据规则一旦命中，将完全替代角色档位与管辖部门，二者无需重复配置。
+                  常见误区：能进菜单却看不到数据，是「入口」给了但「数据范围」没配全，两项都要检查。
                 </p>
               </div>
             </div>
@@ -602,7 +607,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
               <span className="text-muted-foreground text-xs">角色（系统分配）<strong className="text-foreground ml-1 text-sm tabular-nums">{current.roles?.length ?? 0}</strong></span>
               <span className="text-muted-foreground text-xs">个人菜单授权（例外）<strong className="text-foreground ml-1 text-sm tabular-nums">{menuGrants.length}</strong></span>
               <span className="text-muted-foreground text-xs">个人数据规则（覆盖角色范围）<strong className="text-foreground ml-1 text-sm tabular-nums">{dataGrants.length}</strong></span>
-              <span className="text-muted-foreground ml-auto text-right text-[11px]">个人授权只增不减，不覆盖角色</span>
+              <span className="text-muted-foreground ml-auto text-right text-[11px]">菜单授权只增不减；数据规则覆盖数据范围</span>
             </div>
 
             {/* 角色配置：系统分配的基础权限，与个人例外授权明确区分 */}

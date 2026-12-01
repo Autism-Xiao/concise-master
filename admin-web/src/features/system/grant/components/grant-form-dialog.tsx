@@ -18,6 +18,10 @@ interface GrantFormDialogProps {
   grant: Grant | null
   /** 新增时预填的主体（从用户管理等页面跳转过来） */
   prefill?: { type: GrantSubjectType; id: string }
+  /** 从数据规则页「绑到角色」跳转过来时预选的规则 */
+  prefillRuleId?: string
+  /** 预选规则后锁定不可改（绑定场景规则由来源页决定） */
+  lockRule?: boolean
   /** general=通用授权；menu=只选菜单/按钮；data=选资源权限点+数据规则 */
   mode?: GrantFormMode
   /** 新增时显示「保存后继续添加」 */
@@ -51,7 +55,7 @@ function toLocalInput(iso?: string | null): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'general', showContinue = false, onSubmit }: GrantFormDialogProps) {
+export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRuleId, lockRule = false, mode = 'general', showContinue = false, onSubmit }: GrantFormDialogProps) {
   const [form, setForm] = useState<FormState>(() =>
     grant
       ? {
@@ -63,8 +67,8 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
           reason: grant.reason ?? ''
         }
       : prefill
-      ? { ...emptyForm, subjectType: prefill.type, subjectId: prefill.id }
-      : emptyForm
+      ? { ...emptyForm, subjectType: prefill.type, subjectId: prefill.id, ruleId: prefillRuleId ?? '' }
+      : { ...emptyForm, ruleId: prefillRuleId ?? '' }
   )
   const [menus, setMenus] = useState<Menu[]>([])
   const [rules, setRules] = useState<Array<{ id: string; name: string }>>([])
@@ -173,7 +177,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
       <div key={menu.id}>
         <button
           type="button"
-          disabled={!selectable || !!grant}
+          disabled={!!grant || (!isDir && !selectable)}
           onClick={() => {
             if (isDir) {
               setExpandedDirs(prev => {
@@ -286,6 +290,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
               value={form.ruleId || (isDataMode ? undefined : 'none')}
               items={ruleItems}
               onValueChange={value => set('ruleId', value === 'none' ? '' : value)}
+              disabled={lockRule}
             >
               <SelectTrigger>
                 <SelectValue placeholder={isDataMode ? '选择一条系统数据规则' : undefined} />
@@ -306,7 +311,11 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, mode = 'ge
               </SelectContent>
             </Select>
             <p className="text-muted-foreground text-xs">
-              {isDataMode ? '规则来自系统数据规则配置，决定这条授权能看到哪些行。' : '控制"能看到哪些行"；不绑则只给菜单/按钮，行范围回退角色 data_scope。'}
+              {lockRule
+                ? '本规则已由来源页选定，绑定后该主体在此权限点看到的数据行按此规则过滤，命中即覆盖角色 data_scope。'
+                : isDataMode
+                ? '规则来自系统数据规则配置，决定这条授权能看到哪些行。'
+                : '控制"能看到哪些行"；不绑则只给菜单/按钮，行范围回退角色 data_scope。'}
             </p>
             {isDataMode && <FieldError message={errors.ruleId} />}
           </div>

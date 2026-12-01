@@ -10,6 +10,7 @@ import { tenantRawCondition, tenantWriteCondition } from '../../../shared/tenant
 import {
   applyPolicyScope,
   selectRulesByAction,
+  SUBJECT_RANK,
   SUPPORTED_OPERATORS,
   type DataAction,
   type PolicyActor,
@@ -32,8 +33,8 @@ export type SubjectType = (typeof SUBJECT_TYPES)[number]
 
 /** Redis key：授权上下文（授权行 + 权限码）；写侧失效用 SCAN 匹配前缀 */
 const GRANT_CONTEXT_PREFIX = 'grant:ctx:'
-/** Redis key：用户在某资源某动作上命中的数据规则 */
-const GRANT_RULE_PREFIX = 'grant:rule:'
+/** Redis key：用户在某资源某动作上命中的数据规则（v2 起带上主体层级，改 key 让旧缓存立即失效） */
+const GRANT_RULE_PREFIX = 'grant:rule:v2:'
 const TTL_SECONDS = 30
 
 /** 主体类型 → 实体表（写死映射，绝不拿前端传值直接拼 SQL） */
@@ -296,7 +297,15 @@ export class GrantService implements OnModuleInit {
     }
 
     const grants = await this.loadGrants(subject, tenantId)
-    const ruleIds = [...new Set(grants.map(grant => grant.ruleId).filter((id): id is string => !!id))]
+    // 同一条规则可能同时挂在角色和个人上：取最具体的主体层级，
+    // 否则个人绑定的规则会被角色那一条的低层级「稀释」掉。
+    const rankByRuleId = new Map<string, number>()
+    for (const grant of grants) {
+      if (!grant.ruleId) continue
+      const rank = SUBJECT_RANK[grant.subjectType] ?? 1
+      rankByRuleId.set(grant.ruleId, Math.max(rank, rankByRuleId.get(grant.ruleId) ?? 0))
+    }
+    const ruleIds = [...rankByRuleId.keys()]
     const resolved: ResolvedRule[] = []
     if (ruleIds.length > 0) {
       const rules = await this.ruleRepo.find({
@@ -312,7 +321,8 @@ export class GrantService implements OnModuleInit {
           ruleOperator: rule.ruleOperator,
           ruleValue: rule.ruleValue,
           ruleEffect: rule.ruleEffect,
-          priority: rule.priority
+          priority: rule.priority,
+          subjectRank: rankByRuleId.get(rule.id) ?? 1
         }))
       )
     }

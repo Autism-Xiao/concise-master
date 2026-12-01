@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,8 @@ import { DataTable, DataTableColumnHeader, DataTablePagination, DataTableViewOpt
 import { hasPermission } from '@/lib/auth'
 import { toastError } from '@/lib/toast-error'
 import { withOperationLog } from '@/features/system/log/api'
+import { createGrant, type GrantWritePayload } from '@/features/system/grant/api'
+import { GrantFormDialog } from '@/features/system/grant/components/grant-form-dialog'
 import {
   createDataRule,
   deleteDataRule,
@@ -55,6 +57,7 @@ export function DataRulePage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<DataRule | null>(null)
   const [deleting, setDeleting] = useState<DataRule | null>(null)
+  const [binding, setBinding] = useState<DataRule | null>(null)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -153,6 +156,12 @@ export function DataRulePage() {
         enableHiding: false,
         cell: ({ row }) => (
           <div className="text-end">
+            {hasPermission('system:grant:write') && (
+              <Button variant="ghost" size="icon" title="绑定到角色（批量复用）" onClick={() => setBinding(row.original)}>
+                <Link2 className="size-4" />
+                <span className="sr-only">绑定到角色</span>
+              </Button>
+            )}
             {hasPermission('system:rule:write') && (
               <Button variant="ghost" size="icon" onClick={() => openEdit(row.original)}>
                 <Pencil className="size-4" />
@@ -204,6 +213,15 @@ export function DataRulePage() {
     setDeleting(null)
   }
 
+  const handleBindSubmit = (values: GrantWritePayload) => {
+    withOperationLog('数据规则绑定到角色', () => createGrant(values))
+      .then(() => {
+        toast.success('已绑定到角色，该主体在此权限点的数据范围将按此规则过滤')
+        setBinding(null)
+      })
+      .catch(e => toastError(e, '绑定失败'))
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -211,6 +229,9 @@ export function DataRulePage() {
           <h1 className="text-2xl font-bold">数据规则</h1>
           <p className="text-muted-foreground text-sm">
             共 {rules.length} 条规则 · 规则只控制可见行；allow 取 OR，deny 取 AND NOT，精确动作优先于 all
+          </p>
+          <p className="text-muted-foreground mt-1 text-xs">
+            想批量复用：点规则行末的「绑定到角色」图标，把规则挂到角色/部门/岗位的主体 + 权限点上，该主体下所有人自动继承（个人例外可覆盖）。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -283,6 +304,19 @@ export function DataRulePage() {
 
       {formOpen && (
         <DataRuleFormDialog key={editing?.id ?? 'new'} open={formOpen} onOpenChange={setFormOpen} rule={editing} onSubmit={handleSubmit} />
+      )}
+
+      {binding && (
+        <GrantFormDialog
+          key={`bind-${binding.id}`}
+          open
+          onOpenChange={open => !open && setBinding(null)}
+          grant={null}
+          prefill={{ type: 'role', id: '' }}
+          prefillRuleId={binding.id}
+          lockRule
+          onSubmit={handleBindSubmit}
+        />
       )}
 
       <ConfirmDialog

@@ -267,3 +267,68 @@ describe('优先级：allow 只取最小 priority 组', () => {
     expect(captured.where[0].sql).toBe('1 = 0')
   })
 })
+
+describe('主体层级：个人 allow 压过角色 allow', () => {
+  it('个人规则的 allow 覆盖角色规则，即使角色 priority 更小', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'role-rule', ruleOperator: 'self', priority: 1, subjectRank: 1 }),
+        rule({ id: 'user-rule', ruleField: 'status', ruleValue: '1', priority: 100, subjectRank: 4 })
+      ],
+      actor,
+      fields
+    )
+    // 只保留个人的 status=1，角色的 self 被覆盖
+    expect(captured.where[0].sql).toBe('(bizOrder.status = :__rule_p1)')
+    expect(captured.where[0].sql).not.toContain('createBy')
+  })
+
+  it('同层级仍按 priority 取最小组', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'user-a', ruleOperator: 'self', priority: 10, subjectRank: 4 }),
+        rule({ id: 'user-b', ruleField: 'status', ruleValue: '1', priority: 100, subjectRank: 4 })
+      ],
+      actor,
+      fields
+    )
+    expect(captured.where[0].sql).toBe('(bizOrder.createBy = :__rule_p1)')
+  })
+
+  it('角色的 deny 不被个人的 allow 越过，仍然叠加', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'user-allow', ruleField: 'status', ruleValue: '1', priority: 100, subjectRank: 4 }),
+        rule({ id: 'role-deny', ruleField: 'status', ruleValue: '9', ruleEffect: 'deny', subjectRank: 1 })
+      ],
+      actor,
+      fields
+    )
+    expect(captured.where[0].sql).toBe('(bizOrder.status = :__rule_p1)')
+    expect(captured.where[1].sql).toBe('NOT (bizOrder.status = :__rule_p2)')
+  })
+
+  it('存量规则无 subjectRank 时退化为「按 priority 取最小组」，行为不变', () => {
+    const { qb, captured } = createQb()
+    applyPolicyScope(
+      qb,
+      'bizOrder',
+      [
+        rule({ id: 'r1', ruleOperator: 'self', priority: 10 }),
+        rule({ id: 'r2', ruleField: 'status', ruleValue: '1', priority: 100 })
+      ],
+      actor,
+      fields
+    )
+    expect(captured.where[0].sql).toBe('(bizOrder.createBy = :__rule_p1)')
+  })
+})

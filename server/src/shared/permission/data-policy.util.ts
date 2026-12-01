@@ -15,9 +15,11 @@ import type { ObjectLiteral, SelectQueryBuilder } from 'typeorm'
  * - 一条规则都没有 → 返回 false，调用方回退 applyOwnerScope（存量行为完全不变）。
  *
  * 效果语义：
- * - allow 规则之间按 priority 分组：**数值最小的一组 OR**（其余 allow 不生效）；
+ * - allow 先按主体层级筛选：**个人 > 岗位 > 部门 > 角色**，只有最高层级参与（个人例外压过角色基线）；
+ * - 同层级内再按 priority 分组：**数值最小的一组 OR**（其余 allow 不生效）；
  *   同优先级取并集，默认 100 时多条 allow 仍是 OR（存量行为不变）；
- * - deny 规则之间是 **AND NOT**（命中任意一条即被排除），deny 优先级高于 allow，不受 priority 影响；
+ * - deny 规则之间是 **AND NOT**（命中任意一条即被排除），deny 不受主体层级与 priority 影响，始终叠加：
+ *   这是安全底线——个人的 allow 不能越过角色的 deny 开后门，个人想收紧可以自己加 deny。
  * - 只有 deny 没有 allow 时，视为「全量减去 deny 部分」。
  */
 export interface PolicyActor {
@@ -27,6 +29,18 @@ export interface PolicyActor {
   deptIds?: string[] | null
 }
 
+/**
+ * 主体层级：数值越大越具体、优先级越高。个人例外压过角色基线。
+ * 同一用户可能同时命中多条不同主体的规则（角色 + 部门 + 个人），
+ * allow 只取最高层级那一组，避免「角色给了宽松范围、个人收紧了却没生效」。
+ */
+export const SUBJECT_RANK: Record<string, number> = {
+  role: 1,
+  dept: 2,
+  position: 3,
+  user: 4
+}
+
 /** 规则的可执行形态（service 从库里查出来后裁剪成这个结构） */
 export interface ResolvedRule {
   id: string
@@ -34,8 +48,10 @@ export interface ResolvedRule {
   ruleOperator: string
   ruleValue?: string | null
   ruleEffect: string
-  /** 优先级：仅 allow 规则之间比较，数值小的 allow 先生效；同值取并集。deny 不受此影响。 */
+  /** 优先级：同层级 allow 之间比较，数值小的先生效；同值取并集。deny 不受此影响。 */
   priority?: number
+  /** 主体层级：来自绑定的授权主体类型，数值大的覆盖数值小的 allow。缺省按角色基线(1)。 */
+  subjectRank?: number
 }
 
 /** 支持的运算符：新增时同步补 switch 分支与前端下拉 */
@@ -113,10 +129,13 @@ export function applyPolicyScope<T extends ObjectLiteral>(
   const list = (rules ?? []).filter(rule => rule && rule.ruleField && rule.ruleOperator)
   if (list.length === 0) return false
 
-  // allow 规则按 priority 取最小组：让界面上的「越小越先」真正生效；
-  // 默认全部 100 时等价于原来的「全部 OR」，存量规则行为不变。
+  // allow 先按主体层级筛出最高的一组（个人 > 岗位 > 部门 > 角色），
+  // 再在这一组里按 priority 取最小组：让个人例外真正压过角色基线。
+  // 全部缺省（无 subjectRank）时层级相同，退化为原来的「按 priority 取最小组」，存量行为不变。
   const allows = list.filter(rule => rule.ruleEffect !== 'deny')
-  const minPriority = allows.length > 0 ? Math.min(...allows.map(rule => rule.priority ?? 100)) : null
+  const maxRank = allows.length > 0 ? Math.max(...allows.map(rule => rule.subjectRank ?? 1)) : null
+  const topAllows = maxRank === null ? [] : allows.filter(rule => (rule.subjectRank ?? 1) === maxRank)
+  const minPriority = topAllows.length > 0 ? Math.min(...topAllows.map(rule => rule.priority ?? 100)) : null
 
   const allowed = new Set(allowedFields)
   const params: Record<string, unknown> = {}
@@ -125,8 +144,13 @@ export function applyPolicyScope<T extends ObjectLiteral>(
   const denySql: string[] = []
 
   for (const rule of list) {
-    // deny 不受 priority 影响，始终叠加；allow 只取最小 priority 组
-    if (rule.ruleEffect !== 'deny' && minPriority !== null && (rule.priority ?? 100) !== minPriority) {
+    // deny 不受主体层级与 priority 影响，始终叠加；
+    // allow 只取「最高主体层级 + 该层最小 priority」组。
+    if (
+      rule.ruleEffect !== 'deny' &&
+      minPriority !== null &&
+      ((rule.subjectRank ?? 1) !== maxRank || (rule.priority ?? 100) !== minPriority)
+    ) {
       continue
     }
     const condition = buildCondition(rule, alias, actor, allowed, ownerColumn, params, state)
