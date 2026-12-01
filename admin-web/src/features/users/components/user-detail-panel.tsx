@@ -12,6 +12,7 @@ import { withOperationLog } from '@/features/system/log/api'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/toast-error'
 import {
+  ChevronDown,
   MoreHorizontal,
   Pencil,
   KeyRound,
@@ -134,6 +135,8 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const { user, refreshToken, superviseDeptEnabled, onEdit, onResetPassword, onStatus, onEmployment, onCancel, onKick, onUnlock, onWatermark, onVip, onDelete, onPlatformAdmin, onReload, onOpenDataRules } = props
   const navigate = useNavigate()
   const [tab, setTab] = useState<'basic' | 'permission'>('basic')
+  /** 基本信息：常用字段直接展示，其余收进「更多信息」避免首屏过长 */
+  const [showMoreInfo, setShowMoreInfo] = useState(false)
   const [detail, setDetail] = useState<User | null>(null)
   const [loading, setLoading] = useState(false)
   const [grants, setGrants] = useState<Grant[] | null>(null)
@@ -143,6 +146,8 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const [grantFormKey, setGrantFormKey] = useState(0)
   const [editingGrant, setEditingGrant] = useState<Grant | null>(null)
   const [onlineSession, setOnlineSession] = useState<OnlineUser | null>(null)
+  /** 在线状态是否已确认（请求成功才画绿/红点；无权限或失败时不画，避免误标离线） */
+  const [onlineChecked, setOnlineChecked] = useState(false)
   /** 权限配置 Tab：角色列表、数据规则表（用于把 grant.ruleId 翻译成中文规则名） */
   const [roles, setRoles] = useState<Role[]>([])
   const [dataRules, setDataRules] = useState<DataRule[]>([])
@@ -155,11 +160,8 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const [savingMenuGrants, setSavingMenuGrants] = useState(false)
   /** 授权过期判断的基准时刻（挂载时固定，避免渲染期调用 Date.now 破坏纯度） */
   const [now] = useState(() => Date.now())
-  /** 权限配置两栏的搜索关键字 */
-  const [menuKeyword, setMenuKeyword] = useState('')
+  /** 数据规则搜索与「展开全部」（个人菜单授权已内聚到树节点，不再需要独立明细搜索） */
   const [dataKeyword, setDataKeyword] = useState('')
-  /** 展开全部：控制是否显示每条授权的「到期 / 理由」明细 */
-  const [expandGrants, setExpandGrants] = useState(false)
   const [expandDataGrants, setExpandDataGrants] = useState(false)
   /** 高级设置：数据规则属少数"收紧"场景，默认折叠，日常只展示三块配置 */
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -229,10 +231,14 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
 
   // 当前在线会话：只在 Redis 里，离线后查不到；在线时长取 lastActive - loginTime 的实时值
   useEffect(() => {
+    setOnlineChecked(false)
     if (!user?.username) { setOnlineSession(null); return }
     fetchOnlineUsers({ page: 1, pageSize: 100, keyword: user.username })
-      .then(res => setOnlineSession(res.records.find(s => s.userId === user.id) ?? null))
-      .catch(() => setOnlineSession(null))
+      .then(res => {
+        setOnlineSession(res.records.find(s => s.userId === user.id) ?? null)
+        setOnlineChecked(true)
+      })
+      .catch(() => { setOnlineSession(null); setOnlineChecked(false) })
   }, [user?.id, user?.username, refreshToken])
 
   const menuNameById = useMemo(() => new Map(menus.map(menu => [menu.id, menu.name])), [menus])
@@ -247,11 +253,6 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   )
   /** 菜单权限：不带 ruleId 的个人授权 */
   const menuGrants = useMemo(() => (grants ?? []).filter(grant => !grant.ruleId), [grants])
-  const filteredMenuGrants = useMemo(() => {
-    const keyword = menuKeyword.trim().toLowerCase()
-    if (!keyword) return menuGrants
-    return menuGrants.filter(grant => (menuNameById.get(grant.permissionId) ?? grant.permissionId).toLowerCase().includes(keyword))
-  }, [menuGrants, menuNameById, menuKeyword])
   const filteredDataGrants = useMemo(() => {
     const keyword = dataKeyword.trim().toLowerCase()
     if (!keyword) return dataGrants
@@ -388,13 +389,23 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
 
   return (
     <>
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-3 border-b pb-3">
+    <Card className="h-full">
+      <CardHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b pb-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Avatar className="size-11 shrink-0">
-            {current.avatar && <AvatarImage src={current.avatar} alt={current.realname || current.username} />}
-            <AvatarFallback>{(current.realname || current.username).slice(0, 1).toUpperCase()}</AvatarFallback>
-          </Avatar>
+          <div className="relative shrink-0">
+            <Avatar className="size-11">
+              {current.avatar && <AvatarImage src={current.avatar} alt={current.realname || current.username} />}
+              <AvatarFallback>{(current.realname || current.username).slice(0, 1).toUpperCase()}</AvatarFallback>
+            </Avatar>
+            {onlineChecked && (
+              <span
+                className={`ring-card absolute end-0 bottom-0 size-2.5 rounded-full ring-2 transition-colors ${
+                  onlineSession ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-muted-foreground/35'
+                }`}
+                title={onlineSession ? '在线' : '离线'}
+              />
+            )}
+          </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="truncate text-base font-semibold">{current.realname || current.username}</h3>
@@ -402,7 +413,11 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                 <span className={`rounded-full px-2 py-0.5 text-xs ${employmentMeta.className}`}>离职</span>
               )}
               <span className={`rounded-full px-2 py-0.5 text-xs ${statusMap.className}`}>{statusMap.label}</span>
-              {onlineSession && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-600 dark:text-emerald-400">在线</span>}
+              {onlineChecked && (
+                <span className={`rounded-full px-2 py-0.5 text-xs ${onlineSession ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                  {onlineSession ? '在线' : '离线'}
+                </span>
+              )}
             </div>
             <p className="text-muted-foreground mt-0.5 truncate font-mono text-xs">{current.username}</p>
           </div>
@@ -473,24 +488,22 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-4 pt-4">
+      <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
         <Segmented value={tab} onChange={value => setTab(value as 'basic' | 'permission')} options={TABS.map(t => ({ value: t.value, label: t.label }))} />
 
         {loading && !detail ? (
           <div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div>
         ) : tab === 'basic' ? (
           <div className="space-y-4">
+          {/* 常用字段首屏可见；次要字段收进「更多信息」，点击展开 */}
           <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2">
             <dl>
               <DetailRow label="账号">{current.username}</DetailRow>
               <DetailRow label="姓名">{current.realname}</DetailRow>
-              <DetailRow label="性别">{current.sex !== undefined ? SEX_LABELS[current.sex] ?? '-' : '-'}</DetailRow>
               <DetailRow label="手机号">{current.phone}</DetailRow>
-              <DetailRow label="邮箱">{current.email}</DetailRow>
-              <DetailRow label="座机">{current.telephone}</DetailRow>
-              <DetailRow label="生日">{current.birthday?.slice(0, 10)}</DetailRow>
-              <DetailRow label="职级">{current.level?.levelName}</DetailRow>
-              <DetailRow label="水印">{current.watermarkEnabled ? '已开启' : '未开启'}</DetailRow>
+              <DetailRow label="角色">{current.roles?.map(role => role.roleName).join('、')}</DetailRow>
+              <DetailRow label="部门">{current.depts?.map(dept => dept.departName).join('、')}</DetailRow>
+              <DetailRow label="岗位">{current.posts?.map(post => post.postName).join('、')}</DetailRow>
             </dl>
             <dl>
               <DetailRow label="在职状态">
@@ -515,16 +528,35 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                   <DetailRow label="注销原因">{current.cancelReason}</DetailRow>
                 </>
               )}
-              <DetailRow label="角色">{current.roles?.map(role => role.roleName).join('、')}</DetailRow>
-              <DetailRow label="部门">{current.depts?.map(dept => dept.departName).join('、')}</DetailRow>
-              <DetailRow label="岗位">{current.posts?.map(post => post.postName).join('、')}</DetailRow>
-              <DetailRow label="创建时间">{formatDate(current.createTime)}</DetailRow>
-              <DetailRow label="更新时间">{formatDate(current.updateTime)}</DetailRow>
               <DetailRow label="在线时长">{onlineDuration}{onlineSession && <span className="text-muted-foreground text-xs">（当前会话）</span>}</DetailRow>
-              <DetailRow label="强制改密">{current.mustChangePassword === 1 ? '是' : '否'}</DetailRow>
+              <DetailRow label="邮箱">{current.email}</DetailRow>
               <DetailRow label="简介">{current.bio}</DetailRow>
             </dl>
           </div>
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground flex w-full items-center justify-center gap-1 border-t pt-2 text-xs"
+            onClick={() => setShowMoreInfo(value => !value)}
+          >
+            {showMoreInfo ? '收起更多信息' : '更多信息（性别 / 座机 / 生日 / 创建时间等）'}
+            <ChevronDown className={`size-3.5 transition-transform ${showMoreInfo ? 'rotate-180' : ''}`} />
+          </button>
+          {showMoreInfo && (
+            <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2">
+              <dl>
+                <DetailRow label="性别">{current.sex !== undefined ? SEX_LABELS[current.sex] ?? '-' : '-'}</DetailRow>
+                <DetailRow label="座机">{current.telephone}</DetailRow>
+                <DetailRow label="生日">{current.birthday?.slice(0, 10)}</DetailRow>
+                <DetailRow label="职级">{current.level?.levelName}</DetailRow>
+                <DetailRow label="水印">{current.watermarkEnabled ? '已开启' : '未开启'}</DetailRow>
+              </dl>
+              <dl>
+                <DetailRow label="创建时间">{formatDate(current.createTime)}</DetailRow>
+                <DetailRow label="更新时间">{formatDate(current.updateTime)}</DetailRow>
+                <DetailRow label="强制改密">{current.mustChangePassword === 1 ? '是' : '否'}</DetailRow>
+              </dl>
+            </div>
+          )}
 
           <UserActivityLog user={current} refreshToken={refreshToken} />
           </div>
@@ -595,13 +627,9 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
 
             {/* 角色配置：系统分配的基础权限，与个人例外授权明确区分 */}
             <section className="space-y-2">
-              <div>
-                <h4 className="flex items-center gap-2 text-sm font-medium">
-                  角色权限（系统分配）
-                  <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-normal text-blue-600 dark:text-blue-400">只读来源</span>
-                </h4>
-                <p className="text-muted-foreground mt-0.5 text-xs">角色决定基础菜单与数据范围，此处只读；如需调整请到「编辑用户」修改角色，或个人授权区追加例外</p>
-              </div>
+              <h4 className="text-muted-foreground text-xs">
+                角色权限（系统分配 · 只读）<span className="ml-1">调整请到「编辑用户」修改角色</span>
+              </h4>
               {current.roles?.length ? (
                 <div className="flex flex-wrap gap-1.5">
                   {current.roles.map(role => (
@@ -618,8 +646,10 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
               )}
             </section>
 
+            <div className="items-stretch gap-3 lg:grid lg:grid-cols-2">
             {/* 数据范围：管辖部门（sys_user_supervise_dept），决定数据可见范围 */}
-            <section className="bg-muted/20 rounded-md border">
+            {/* 管辖部门与个人菜单授权并排，充分利用宽面板 */}
+            <section className="bg-muted/20 flex flex-col rounded-md border">
               <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-2">
                 <div>
                   <h4 className="flex items-center gap-2 text-sm font-medium">
@@ -636,32 +666,19 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                   </Button>
                 )}
               </div>
-              <div className="px-3 pb-3">
+              <div className="flex flex-1 flex-col px-3 pb-3">
                 {!superviseDeptEnabled ? (
                   <p className="text-muted-foreground rounded-md border border-dashed px-3 py-6 text-center text-xs">
                     当前租户未开通「监管部门数据权限」特性，此树不可用
                   </p>
                 ) : (
                   <>
-                    {activeDataRuleCount > 0 && (
-                      <div className="mb-2 rounded-md border border-violet-500/40 bg-violet-500/5 px-3 py-2 text-xs">
-                        <p className="text-violet-700 dark:text-violet-400 font-medium">
-                          该用户已有 {activeDataRuleCount} 条生效中的数据规则，此树暂不生效
-                        </p>
-                        <p className="text-muted-foreground mt-1 text-[11px]">
-                          个人数据规则命中后会完全覆盖角色数据范围与管辖部门；如需使用此树，请先移除下方的数据规则
-                        </p>
-                      </div>
-                    )}
-                    {!superviseScopeActive && (
-                      <div className="mb-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
-                        <p className="text-amber-700 dark:text-amber-400 font-medium">
-                          当前角色数据范围为「{DATA_SCOPE_LABELS[roleDataScope]}」，此处勾选暂不生效
-                        </p>
-                        <p className="text-muted-foreground mt-1 text-[11px]">
-                          只要角色不是「全部数据」（即本部门 / 本部门及以下 / 仅本人），勾选即扩大可见范围；「全部数据」本来就能看全部，无需配置
-                        </p>
-                      </div>
+                    {(activeDataRuleCount > 0 || !superviseScopeActive) && (
+                      <p className={`mb-2 rounded-md border px-2.5 py-1.5 text-[11px] ${activeDataRuleCount > 0 ? 'border-violet-500/40 bg-violet-500/5 text-violet-700 dark:text-violet-400' : 'border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400'}`}>
+                        {activeDataRuleCount > 0
+                          ? `已有 ${activeDataRuleCount} 条生效数据规则，命中后覆盖角色范围与管辖部门，此树暂不生效`
+                          : `当前角色为「${DATA_SCOPE_LABELS[roleDataScope]}」，无需放宽；角色非「全部数据」时勾选才生效`}
+                      </p>
                     )}
                     {allDepts.length === 0 ? (
                       <p className="text-muted-foreground rounded-md border border-dashed px-3 py-6 text-center text-xs">
@@ -675,9 +692,39 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
               </div>
             </section>
 
-            <div className="space-y-3">
+              {/* 个人菜单授权：树即明细——勾选即授权，齿轮维护理由/到期，删除即取消勾选 */}
+              <section className="bg-muted/20 flex flex-col rounded-md border">
+                <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-2">
+                  <div>
+                    <h4 className="flex items-center gap-2 text-sm font-medium">
+                      个人菜单授权
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-normal text-amber-600 dark:text-amber-400">例外</span>
+                    </h4>
+                    <p className="text-muted-foreground mt-0.5 text-xs">勾选即生效、取消即移除；已勾选项点右侧齿轮可维护理由和到期时间</p>
+                  </div>
+                  {savingMenuGrants && <span className="text-muted-foreground text-xs">保存中…</span>}
+                </div>
+                <div className="flex flex-1 flex-col px-3 pb-3">
+                  <MenuGrantTree
+                    menus={menus}
+                    checkedIds={menuGrants.map(grant => grant.permissionId)}
+                    roleGrantedIds={roleGrantedIds}
+                    onChange={applyMenuGrantChange}
+                    onEditGrant={permissionId => {
+                      const grant = menuGrants.find(item => item.permissionId === permissionId)
+                      if (!grant) return
+                      setEditingGrant(grant)
+                      setGrantMode('menu')
+                      setGrantFormKey(key => key + 1)
+                      setGrantFormOpen(true)
+                    }}
+                    readOnly={!hasPermission('system:grant:write') || savingMenuGrants}
+                  />
+                </div>
+              </section>
+
               {/* 高级设置：个人数据规则 —— 少数"收紧/按字段过滤"场景才用，默认折叠 */}
-              <section className="bg-muted/20 rounded-md border">
+              <section className="bg-muted/20 rounded-md border lg:col-span-2">
                 <button
                   type="button"
                   className="flex w-full items-center justify-between gap-2 p-3 text-left"
@@ -756,76 +803,6 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                 </div>
                 </div>
                 )}
-              </section>
-
-              {/* 个人菜单授权：用系统菜单树勾选，勾选即新增/取消即移除；下方保留明细用于维护理由/到期 */}
-              <section className="bg-muted/20 rounded-md border">
-                <div className="flex flex-wrap items-start justify-between gap-2 p-3 pb-2">
-                  <div>
-                    <h4 className="flex items-center gap-2 text-sm font-medium">
-                      个人菜单授权
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-normal text-amber-600 dark:text-amber-400">例外</span>
-                    </h4>
-                    <p className="text-muted-foreground mt-0.5 text-xs">从系统菜单中勾选购选，勾选后立即生效；目录只用于分组，不单独授权</p>
-                  </div>
-                  {savingMenuGrants && <span className="text-muted-foreground text-xs">保存中…</span>}
-                </div>
-                <div className="px-3 pb-3">
-                  <MenuGrantTree
-                    menus={menus}
-                    checkedIds={menuGrants.map(grant => grant.permissionId)}
-                    roleGrantedIds={roleGrantedIds}
-                    onChange={applyMenuGrantChange}
-                    readOnly={!hasPermission('system:grant:write') || savingMenuGrants}
-                  />
-                </div>
-                <div className="border-border/60 space-y-2 border-t px-3 pb-3 pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h5 className="text-xs font-medium">已添加明细（{menuGrants.length}）</h5>
-                    <span className="text-muted-foreground text-[11px]">可维护理由和到期时间</span>
-                  </div>
-                  {menuGrants.length > 0 && (
-                    <div className="flex items-center gap-2">
-                      <Input value={menuKeyword} onChange={e => setMenuKeyword(e.target.value)} placeholder="搜索权限点名称" className="h-8 flex-1 text-xs" />
-                      <label className="text-muted-foreground flex shrink-0 cursor-pointer items-center gap-1 text-xs">
-                        <input type="checkbox" className="accent-primary" checked={expandGrants} onChange={e => setExpandGrants(e.target.checked)} />展开全部
-                      </label>
-                    </div>
-                  )}
-                  <div className="space-y-1.5">
-                    {grants === null ? (
-                      <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
-                    ) : filteredMenuGrants.length === 0 ? (
-                      <p className="text-muted-foreground rounded-md border border-dashed py-6 text-center text-xs">暂无个人菜单授权，可在上方菜单树中勾选添加</p>
-                    ) : filteredMenuGrants.map(grant => {
-                      const expired = !!grant.expireAt && new Date(grant.expireAt).getTime() < now
-                      const inactive = grant.status !== 1 || expired
-                      return (
-                        <div key={grant.id} className="hover:bg-accent/40 rounded-md border px-2.5 py-2">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
-                              <span className="truncate">{menuNameById.get(grant.permissionId) ?? grant.permissionId}</span>
-                              <span className={inactive ? 'bg-muted text-muted-foreground rounded px-1 py-0.5 text-[10px]' : 'rounded bg-emerald-500/15 px-1 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400'}>
-                                {inactive ? '已失效' : '生效中'}
-                              </span>
-                            </span>
-                            {hasPermission('system:grant:write') && (
-                              <span className="flex gap-1">
-                                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" onClick={() => { setEditingGrant(grant); setGrantMode('menu'); setGrantFormKey(key => key + 1); setGrantFormOpen(true) }}>编辑</Button>
-                                <Button variant="ghost" size="sm" className="text-destructive h-6 px-1.5 text-xs" onClick={() => removeGrant(grant)}>删除</Button>
-                              </span>
-                            )}
-                          </div>
-                          {expandGrants && (
-                            <p className="text-muted-foreground mt-1 pl-5 text-[11px]">
-                              到期：{grant.expireAt ? formatDate(grant.expireAt) : '长期'} · 理由：{grant.reason || '-'}
-                            </p>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
               </section>
             </div>
 

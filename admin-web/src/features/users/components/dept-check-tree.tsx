@@ -138,7 +138,7 @@ export function DeptCheckTree({ depts, checked, onChange, showPrimary, readOnly,
           className="border-input placeholder:text-muted-foreground h-8 w-full rounded-md border bg-transparent px-2.5 text-xs outline-none focus:ring-1 focus:ring-ring"
         />
       )}
-      <div className="max-h-56 overflow-y-auto rounded-md border p-1.5">
+      <div className="h-60 overflow-y-auto rounded-md border p-1.5">
         {tree.length === 0 ? (
           <p className="text-muted-foreground py-6 text-center text-xs">暂无部门数据</p>
         ) : (

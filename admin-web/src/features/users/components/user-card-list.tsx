@@ -9,24 +9,25 @@ interface UserCardListProps {
   rows: Row<User>[]
   table: Table<User>
   actions: UserColumnsActions
-  /** 当前在线用户 id 集合，用于绿点 */
-  onlineIds: Set<string>
   loading: boolean
 }
 
 /**
- * 手机样式的用户卡片列表：勾选框 + 头像 + 姓名/账号/部门 + 状态 + 在线点。
- * 用户操作统一放到右侧详情面板的更多菜单里；点击卡片查看该用户详情。
+ * 窄列专用用户卡片：勾选框 + 头像 + 姓名/账号 + 状态。
+ * 部门信息移到 title 悬停提示，避免 20% 宽的左栏被长文本撑乱；
+ * 用户操作统一放在右侧详情面板头部，点击卡片查看该用户详情。
  * 勾选与分页状态仍由外层 useServerTable 统一管理（与表格视图共用同一份 table 实例）。
+ * 在线状态不在列表头像上标注：窄列里角标几乎不可辨，且易与「正常」状态标签混淆，
+ * 统一由右侧详情头部展示。
  */
-export function UserCardList({ rows, table, actions, onlineIds, loading }: UserCardListProps) {
+export function UserCardList({ rows, table, actions, loading }: UserCardListProps) {
   if (loading && rows.length === 0) {
     return (
       <div className="space-y-2">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-3 rounded-lg border p-3">
+          <div key={i} className="flex items-center gap-2 rounded-lg border p-2">
             <div className="bg-muted h-4 w-4 shrink-0 animate-pulse rounded" />
-            <div className="bg-muted size-10 shrink-0 animate-pulse rounded-full" />
+            <div className="bg-muted size-8 shrink-0 animate-pulse rounded-full" />
             <div className="flex-1 space-y-2">
               <div className="bg-muted h-3.5 w-24 animate-pulse rounded" />
               <div className="bg-muted h-3 w-40 animate-pulse rounded" />
@@ -56,7 +57,6 @@ export function UserCardList({ rows, table, actions, onlineIds, loading }: UserC
       <div className="space-y-1.5">
         {rows.map(row => {
           const user = row.original
-          const online = onlineIds.has(user.id)
           const active = user.id === actions.activeUserId
           const cancelled = Number(user.cancelStatus) === 1
           const resigned = Number(user.employmentStatus) === 2
@@ -67,7 +67,7 @@ export function UserCardList({ rows, table, actions, onlineIds, loading }: UserC
             <div
               key={row.id}
               className={cn(
-                'hover:bg-accent/50 flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
+                'hover:bg-accent/50 flex items-center gap-2 rounded-lg border p-2 transition-colors',
                 row.getIsSelected() && 'bg-primary/5 border-primary/40',
                 active && 'border-primary bg-primary/10'
               )}
@@ -82,16 +82,13 @@ export function UserCardList({ rows, table, actions, onlineIds, loading }: UserC
               <button
                 type="button"
                 onClick={() => actions.onSelect(user)}
-                className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
-                title="查看该用户详情"
+                className="flex min-w-0 flex-1 items-center gap-2 text-start"
+                title={deptText ? `查看该用户详情 · ${deptText}` : '查看该用户详情'}
               >
-                <div className="relative shrink-0">
-                  <Avatar className="size-10">
-                    {user.avatar && <AvatarImage src={user.avatar} alt={user.realname || user.username} />}
-                    <AvatarFallback>{(user.realname || user.username).slice(0, 1).toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                  {online && <span className="border-background absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-emerald-500 bg-emerald-500" />}
-                </div>
+                <Avatar className="size-8 shrink-0">
+                  {user.avatar && <AvatarImage src={user.avatar} alt={user.realname || user.username} />}
+                  <AvatarFallback>{(user.realname || user.username).slice(0, 1).toUpperCase()}</AvatarFallback>
+                </Avatar>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="truncate text-sm font-medium">{user.realname || user.username}</span>
@@ -102,7 +99,7 @@ export function UserCardList({ rows, table, actions, onlineIds, loading }: UserC
                       <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] leading-none font-medium text-violet-700 dark:bg-violet-950 dark:text-violet-300">VIP</span>
                     )}
                   </div>
-                  <div className="text-muted-foreground mt-0.5 truncate text-xs">@{user.username}{deptText ? ` · ${deptText}` : ''}</div>
+                  <div className="text-muted-foreground mt-0.5 truncate text-xs">@{user.username}</div>
                 </div>
               </button>
               <div className="flex shrink-0 flex-col items-end gap-1">

@@ -27,7 +27,6 @@ import { UserPersonalMenusDialog } from './components/user-personal-menus-dialog
 import { UserDetailPanel } from './components/user-detail-panel'
 import { UserCardList } from './components/user-card-list'
 import { DataRulePage } from '@/features/system/data-rule'
-import { fetchOnlineUsers } from '@/features/ops/online/api'
 import { BATCH_WATERMARK_MODE_LABEL, BatchWatermarkDialog } from './components/batch-watermark-dialog'
 import {
   batchAssignRoles,
@@ -75,8 +74,6 @@ export function UsersPage() {
   const superviseDeptEnabled = useFeature('rbac.superviseDept')
   /** 用户 id → 生效中的个人授权菜单名（一次批量拉取，供列表列展示；弹窗内再按需拉详情） */
   const [personalMenus, setPersonalMenus] = useState<Record<string, string[]>>({})
-  /** 在线用户 id 集合：卡片列表绿点用（一次拉取，页面级刷新） */
-  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set())
   /** 主从布局：右侧详情选中的用户 id；不手动选时默认当前页第一行 */
   const [activeUserId, setActiveUserId] = useState<string | null>(null)
   /** 重置密码等操作后递增，驱动详情日志区重新加载 */
@@ -149,14 +146,6 @@ export function UsersPage() {
       })
       .catch(() => setPersonalMenus({}))
   }, [])
-
-  /** 在线用户：卡片列表头像绿点；按大页拉取后用 userId 建集合 */
-  useEffect(() => {
-    if (!hasPermission('system:online:list')) return
-    fetchOnlineUsers({ page: 1, pageSize: 1000 })
-      .then(res => setOnlineIds(new Set(res.records.map(s => s.userId))))
-      .catch(() => setOnlineIds(new Set()))
-  }, [refreshToken])
 
   const openCreate = () => {
     setEditing(null)
@@ -418,7 +407,7 @@ export function UsersPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex h-full flex-col gap-6">
       {/* 页标题：整行置顶（与其他页面惯例一致），下方才是主从网格 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -505,9 +494,9 @@ export function UsersPage() {
       {subView === 'rules' ? (
         <DataRulePage embedded />
       ) : (
-      <div className="items-start gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
-        {/* 左：用户列表（保留勾选框与批量操作） */}
-        <div className="min-w-0 space-y-3">
+      <div className="items-start gap-4 xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(240px,2fr)_minmax(0,8fr)] xl:items-stretch">
+        {/* 左：用户列表（保留勾选框与批量操作）；宽屏下独立滚动，不再带动整个内容区 */}
+        <div className="min-w-0 space-y-3 xl:h-full xl:overflow-y-auto xl:pe-1">
           {!booted ? (
             <Card>
               <CardContent className="space-y-3 py-6">
@@ -527,13 +516,13 @@ export function UsersPage() {
           ) : (
             <Card>
               <CardContent className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-full max-w-xs">
+                <div className="flex items-center gap-1.5">
+                  <div className="relative min-w-0 flex-1">
                     <Search className="text-muted-foreground absolute start-2.5 top-1/2 size-4 -translate-y-1/2" />
-                    <Input placeholder="搜索账号 / 姓名 / 手机号" className="ps-8" value={keyword} onChange={e => setKeyword(e.target.value)} />
+                    <Input placeholder="账号 / 姓名 / 手机号" className="h-9 ps-8 text-xs" value={keyword} onChange={e => setKeyword(e.target.value)} />
                   </div>
                   <Select value={statusFilter} onValueChange={setStatusFilter} items={statusItems}>
-                    <SelectTrigger className="h-9 w-32">
+                    <SelectTrigger className="h-9 w-24 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -545,18 +534,18 @@ export function UsersPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <RefreshButton onClick={() => void reload()} className="ms-auto" />
+                  <RefreshButton onClick={() => void reload()} className="shrink-0" />
                 </div>
 
-                <UserCardList rows={pageRows} table={table} actions={listActions} onlineIds={onlineIds} loading={loading} />
+                <UserCardList rows={pageRows} table={table} actions={listActions} loading={loading} />
                 <DataTablePagination table={table} />
               </CardContent>
             </Card>
           )}
         </div>
 
-        {/* 右：用户详情（基本信息 / 个人权限 + 用户日志） */}
-        <div className="mt-4 min-w-0 xl:sticky xl:top-4 xl:mt-0">
+        {/* 右：用户详情（基本信息 / 个人权限 + 用户日志）；高度跟随内容区，内部独立滚动 */}
+        <div className="mt-4 min-w-0 xl:mt-0 xl:h-full">
           <UserDetailPanel
             user={activeUser}
             refreshToken={refreshToken}

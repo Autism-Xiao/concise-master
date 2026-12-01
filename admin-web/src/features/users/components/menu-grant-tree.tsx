@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Settings2 } from 'lucide-react'
 import type { Menu } from '@/features/system/menu/api'
 import { cn } from '@/lib/utils'
 
@@ -20,6 +20,9 @@ interface MenuGrantTreeProps {
   roleGrantedIds?: string[]
   /** 勾选变化：返回新的个人授权 id 列表，以及本次新增/移除的差量 */
   onChange: (nextIds: string[], changes: MenuGrantChanges) => void
+  /** 已勾选节点的「维护理由/到期」入口；传入后在每个已勾选的菜单/按钮后显示设置图标 */
+  onEditGrant?: (permissionId: string) => void
+  /** 只读时隐藏设置图标 */
   readOnly?: boolean
   placeholder?: string
   className?: string
@@ -56,7 +59,7 @@ function collectSelectableIds(node: MenuNode): string[] {
  * 个人菜单授权树：从系统菜单中勾选，勾选变化由父组件直接落库。
  * 与部门树的区别：目录不可单独授权，勾选目录=勾选其下全部菜单/按钮。
  */
-export function MenuGrantTree({ menus, checkedIds, roleGrantedIds = [], onChange, readOnly, placeholder = '搜索菜单或权限点', className }: MenuGrantTreeProps) {
+export function MenuGrantTree({ menus, checkedIds, roleGrantedIds = [], onChange, onEditGrant, readOnly, placeholder = '搜索菜单或权限点', className }: MenuGrantTreeProps) {
   const [keyword, setKeyword] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const tree = useMemo(() => buildTree(menus), [menus])
@@ -132,6 +135,16 @@ export function MenuGrantTree({ menus, checkedIds, roleGrantedIds = [], onChange
             {isButton && <span className="bg-muted shrink-0 rounded px-1 py-0.5 font-mono text-[10px]">{node.perms || '按钮'}</span>}
             {!isButton && !isDirectory && node.url && <span className="text-muted-foreground shrink-0 font-mono text-[10px]">{node.url}</span>}
             {state === 'indeterminate' && <span className="text-muted-foreground text-[10px]">部分已选</span>}
+            {onEditGrant && !readOnly && !isDirectory && checkedSet.has(node.id) && (
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+                title="维护该授权的理由与到期时间"
+                onClick={event => { event.preventDefault(); event.stopPropagation(); onEditGrant(node.id) }}
+              >
+                <Settings2 className="size-3" />
+              </button>
+            )}
           </label>
         </div>
         {hasChildren && !isCollapsed && node.children.map(child => renderNode(child, depth + 1))}
@@ -149,7 +162,7 @@ export function MenuGrantTree({ menus, checkedIds, roleGrantedIds = [], onChange
           className="border-input placeholder:text-muted-foreground h-8 w-full rounded-md border bg-transparent px-2.5 text-xs outline-none focus:ring-1 focus:ring-ring"
         />
       )}
-      <div className="max-h-72 overflow-y-auto rounded-md border p-1.5">
+      <div className="h-60 overflow-y-auto rounded-md border p-1.5">
         {tree.length === 0 ? (
           <p className="text-muted-foreground py-8 text-center text-xs">暂无系统菜单</p>
         ) : (

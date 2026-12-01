@@ -15,11 +15,13 @@ export function DataTablePagination<TData>({ table, className }: DataTablePagina
   const pageNumbers = getPageNumbers(currentPage, totalPages)
 
   return (
-    <div className={cn('flex flex-col-reverse items-center justify-between gap-4 px-2 sm:flex-row', className)}>
-      <div className="flex items-center gap-2">
-        <p className="text-muted-foreground hidden text-sm sm:block">每页行数</p>
+    // 断点必须看「分页器自身容器」而不是视口：用户管理左列约 260px，视口却是宽屏，
+    // 用 sm: 会强行横排并把「每页行数 / 第 x 页」挤成竖排。@container 按容器宽度切换。
+    <div className={cn('@container flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-2', className)}>
+      <div className="flex shrink-0 items-center gap-2">
+        <p className="text-muted-foreground hidden whitespace-nowrap text-sm @[24rem]:block">每页行数</p>
         <Select value={`${table.getState().pagination.pageSize}`} onValueChange={value => table.setPageSize(Number(value))}>
-          <SelectTrigger className="h-8 w-17.5">
+          <SelectTrigger className="h-8 w-17.5 shrink-0">
             <SelectValue />
           </SelectTrigger>
           <SelectContent side="top">
@@ -32,12 +34,23 @@ export function DataTablePagination<TData>({ table, className }: DataTablePagina
         </Select>
       </div>
 
-      <div className="flex items-center gap-2">
-        <p className="text-muted-foreground text-sm">
-          第 {currentPage} / {totalPages} 页
+      <div className="flex shrink-0 items-center gap-2">
+        <p className="text-muted-foreground whitespace-nowrap text-sm">
+          {/* 窄容器只留紧凑的 1/1，宽容器才显示完整文案 */}
+          <span className="@[24rem]:hidden">
+            {currentPage}/{totalPages}
+          </span>
+          <span className="hidden @[24rem]:inline">
+            第 {currentPage} / {totalPages} 页
+          </span>
         </p>
         <div className="flex items-center gap-1">
-          <Button variant="outline" className="hidden size-8 p-0 sm:flex" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}>
+          <Button
+            variant="outline"
+            className="hidden size-8 p-0 @[32rem]:flex"
+            onClick={() => table.setPageIndex(0)}
+            disabled={!table.getCanPreviousPage()}
+          >
             <span className="sr-only">第一页</span>
             <ChevronsLeft className="size-4" />
           </Button>
@@ -67,7 +80,7 @@ export function DataTablePagination<TData>({ table, className }: DataTablePagina
           </Button>
           <Button
             variant="outline"
-            className="hidden size-8 p-0 sm:flex"
+            className="hidden size-8 p-0 @[32rem]:flex"
             onClick={() => table.setPageIndex(table.getPageCount() - 1)}
             disabled={!table.getCanNextPage()}
           >
