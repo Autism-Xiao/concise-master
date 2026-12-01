@@ -710,7 +710,8 @@ export class GrantService implements OnModuleInit {
       .from('sys_role', 'r')
       .innerJoin('sys_user_role', 'ur', 'ur.role_id = r.id')
       .where('ur.user_id = :userId', { userId })
-      .andWhere('r.del_flag = 0')
+      // sys_role 是硬删除表，没有 del_flag 列；停用角色(1)仍参与权限，与其它写入口同口径
+      .andWhere('r.status = 1')
       .getRawMany<{ id: string }>()
     const roles = roleRows.map(row => ({ id: row.id }))
     const subject = await this.resolveSubject({ id: userId, departIds: user.departIds, roles })
