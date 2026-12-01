@@ -24,7 +24,7 @@ interface OwnerRequest {
 export class SupplierV1Controller {
   constructor(private readonly supplierService: SupplierService) {}
 
-  @ApiOperation({ summary: '供应商分页', description: '需 supplier:list；配了数据规则时按规则收窄' })
+  @ApiOperation({ summary: '供应商分页', description: '需 supplier:list；配了数据权限时按权限收窄' })
   @Perms('supplier:list')
   @Get()
   list(@Query() query: { page?: number; pageSize?: number; keyword?: string }, @Request() req: OwnerRequest) {

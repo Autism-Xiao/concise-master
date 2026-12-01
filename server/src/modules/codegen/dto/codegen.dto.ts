@@ -126,7 +126,7 @@ export class PreviewCodegenDto {
   icon?: string
 
   @ApiPropertyOptional({
-    description: '是否生成 create_by/update_by 归属列并回退角色 data_scope；false = 无归属列，只应用显式数据规则（无规则时租户内全可见），默认 true',
+    description: '是否生成 create_by/update_by 归属列并回退角色 data_scope；false = 无归属列，只应用显式数据权限（无规则时租户内全可见），默认 true',
     example: true
   })
   @IsOptional()

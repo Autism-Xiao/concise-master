@@ -37,7 +37,7 @@ const columnLabels: Record<string, string> = {
   subjectType: '主体类型',
   subjectName: '授权主体',
   permissionName: '权限点',
-  ruleName: '数据规则',
+  ruleName: '数据权限',
   expireAt: '过期时间',
   status: '状态',
   reason: '理由',
@@ -150,7 +150,7 @@ export function GrantPage({ prefillSubject }: GrantPageProps) {
       {
         id: 'ruleName',
         accessorFn: row => (row.ruleId ? ruleNames[row.ruleId] ?? row.ruleId : ''),
-        header: ({ column }) => <DataTableColumnHeader column={column} title="数据规则" />,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="数据权限" />,
         cell: ({ row }) => <span className="text-muted-foreground">{String(row.getValue('ruleName')) || '-'}</span>
       },
       {

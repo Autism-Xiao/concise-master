@@ -192,11 +192,11 @@ export function DataRulePage({ embedded = false }: { embedded?: boolean } = {}) 
 
   const handleSubmit = (values: DataRuleWritePayload) => {
     const request = editing
-      ? withOperationLog('更新数据规则', () => updateDataRule(editing.id, values))
-      : withOperationLog('新增数据规则', () => createDataRule(values))
+      ? withOperationLog('更新数据权限', () => updateDataRule(editing.id, values))
+      : withOperationLog('新增数据权限', () => createDataRule(values))
     request
       .then(() => {
-        toast.success(editing ? '数据规则已更新' : '数据规则已创建')
+        toast.success(editing ? '数据权限已更新' : '数据权限已创建')
         setFormOpen(false)
         load()
       })
@@ -205,9 +205,9 @@ export function DataRulePage({ embedded = false }: { embedded?: boolean } = {}) 
 
   const handleDelete = () => {
     if (!deleting) return
-    withOperationLog('删除数据规则', () => deleteDataRule(deleting.id))
+    withOperationLog('删除数据权限', () => deleteDataRule(deleting.id))
       .then(() => {
-        toast.success('数据规则已删除')
+        toast.success('数据权限已删除')
         load()
       })
       .catch(e => toastError(e, '删除失败'))
@@ -215,7 +215,7 @@ export function DataRulePage({ embedded = false }: { embedded?: boolean } = {}) 
   }
 
   const handleBindSubmit = (values: GrantWritePayload) => {
-    withOperationLog('数据规则绑定到角色', () => createGrant(values))
+    withOperationLog('数据权限绑定到角色', () => createGrant(values))
       .then(() => {
         toast.success('已绑定到角色，该主体在此权限点的数据范围将按此规则过滤')
         setBinding(null)
@@ -227,7 +227,7 @@ export function DataRulePage({ embedded = false }: { embedded?: boolean } = {}) 
     <div className={embedded ? 'space-y-4' : 'space-y-6'}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          {!embedded && <h1 className="text-2xl font-bold">数据规则</h1>}
+          {!embedded && <h1 className="text-2xl font-bold">数据权限</h1>}
           <p className="text-muted-foreground text-sm">
             共 {rules.length} 条规则 · 规则只控制可见行；日常在「用户 → 权限配置」里给个人配范围即可，规则是少数「收紧 / 按字段过滤」场景才用的高级能力
           </p>
@@ -323,7 +323,7 @@ export function DataRulePage({ embedded = false }: { embedded?: boolean } = {}) 
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={value => !value && setDeleting(null)}
-        description={<>即将删除数据规则「{deleting?.name}」。若仍被授权引用，后端会拒绝删除。</>}
+        description={<>即将删除数据权限「{deleting?.name}」。若仍被授权引用，后端会拒绝删除。</>}
         onConfirm={handleDelete}
       />
     </div>

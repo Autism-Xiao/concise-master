@@ -464,11 +464,11 @@ export class GrantService implements OnModuleInit {
 
     if (dto.ruleId) {
       const rule = await this.ruleRepo.findOne({ where: { id: dto.ruleId, delFlag: 0 } })
-      if (!rule) throw new BadRequestException(`数据规则不存在：${dto.ruleId}`)
+      if (!rule) throw new BadRequestException(`数据权限不存在：${dto.ruleId}`)
       const ruleTenant = Number(rule.tenantId ?? 0)
       const currentTenant = this.writeTenantId()
       if (ruleTenant !== 0 && ruleTenant !== currentTenant) {
-        throw new BadRequestException('数据规则不属于当前租户')
+        throw new BadRequestException('数据权限不属于当前租户')
       }
     }
   }
@@ -548,10 +548,10 @@ export class GrantService implements OnModuleInit {
     if (dto.ruleId !== undefined) {
       if (dto.ruleId) {
         const rule = await this.ruleRepo.findOne({ where: { id: dto.ruleId, delFlag: 0 } })
-        if (!rule) throw new BadRequestException(`数据规则不存在：${dto.ruleId}`)
+        if (!rule) throw new BadRequestException(`数据权限不存在：${dto.ruleId}`)
         const ruleTenant = Number(rule.tenantId ?? 0)
         if (ruleTenant !== 0 && ruleTenant !== this.writeTenantId()) {
-          throw new BadRequestException('数据规则不属于当前租户')
+          throw new BadRequestException('数据权限不属于当前租户')
         }
       }
       grant.ruleId = dto.ruleId

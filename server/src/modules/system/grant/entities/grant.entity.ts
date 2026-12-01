@@ -11,7 +11,7 @@ import { Column, Entity, PrimaryColumn } from 'typeorm'
  *   给「部门」授权可以让整组人继承（人调岗自动失效），比逐人挂角色更贴近组织现实；
  * - permission_id 落到 sys_permission，这样 PermsGuard 与 /auth/permissions 的
  *   功能权限判定可以和角色权限直接取并集，前端不需要改返回结构；
- * - rule_id 可选：绑定数据规则后，这条授权的可见范围按规则走（而不是角色级 data_scope），
+ * - rule_id 可选：绑定数据权限后，这条授权的可见范围按规则走（而不是角色级 data_scope），
  *   于是「订单看全部、客户只看自己」可以同时成立；
  * - expire_at 有值即临时授权，判定时过期的行直接忽略，不用定时任务清理。
  */
@@ -37,7 +37,7 @@ export class GrantEntity {
   @Column({ type: 'varchar', length: 32, name: 'permission_id' })
   permissionId: string
 
-  @ApiPropertyOptional({ description: '可选：绑定的数据规则（sys_data_rule.id）' })
+  @ApiPropertyOptional({ description: '可选：绑定的数据权限（sys_data_rule.id）' })
   @Column({ type: 'varchar', length: 32, name: 'rule_id', nullable: true })
   ruleId?: string | null
 

@@ -34,7 +34,7 @@ class CreateGrantDto {
   @IsString()
   permissionId: string
 
-  @ApiPropertyOptional({ description: '绑定的数据规则 ID（不传则不受规则约束）' })
+  @ApiPropertyOptional({ description: '绑定的数据权限 ID（不传则不受规则约束）' })
   @IsOptional()
   @IsString()
   ruleId?: string | null
@@ -51,7 +51,7 @@ class CreateGrantDto {
 }
 
 class UpdateGrantDto {
-  @ApiPropertyOptional({ description: '绑定的数据规则 ID' })
+  @ApiPropertyOptional({ description: '绑定的数据权限 ID' })
   @IsOptional()
   @IsString()
   ruleId?: string | null
@@ -198,12 +198,12 @@ class UpdateDataRuleDto {
 }
 
 /**
- * 授权与数据规则接口
+ * 授权与数据权限接口
  *
  * 权限点设计：授权/规则属于「权限体系自身」的配置，写操作只有平台/租户管理员可用。
  * 刻意不新建菜单路由节点（前端页面后续再补），只挂按钮级权限，避免出现点进去 404 的空菜单。
  */
-@ApiTags('授权与数据规则')
+@ApiTags('授权与数据权限')
 @ApiBearerAuth('jwt')
 @Controller('v1')
 export class GrantV1Controller {
@@ -303,46 +303,46 @@ export class GrantV1Controller {
     return this.grantService.listExpiringGrants(Number.isFinite(days) ? days : 7)
   }
 
-  @ApiOperation({ summary: '数据规则试运行（返回当前/命中行数）', description: '需 system:rule:list' })
+  @ApiOperation({ summary: '数据权限试运行（返回当前/命中行数）', description: '需 system:rule:list' })
   @Perms('system:rule:list')
   @Post('data-rules/preview')
   previewRule(@Body() dto: PreviewDataRuleDto, @Query() query: { userId?: string }) {
     return this.grantService.previewRule(dto, query.userId)
   }
 
-  @ApiOperation({ summary: '数据规则可用资源列表', description: '需 system:rule:list；返回资源标识与可过滤字段' })
+  @ApiOperation({ summary: '数据权限可用资源列表', description: '需 system:rule:list；返回资源标识与可过滤字段' })
   @Perms('system:rule:list')
   @Get('data-rule-resources')
   listRuleResources() {
     return this.grantService.listResources()
   }
 
-  @ApiOperation({ summary: '数据规则列表', description: '需 system:rule:list' })
+  @ApiOperation({ summary: '数据权限列表', description: '需 system:rule:list' })
   @Perms('system:rule:list')
   @Get('data-rules')
   listRules(@Query() query: { resource?: string }) {
     return this.grantService.listRules(query.resource)
   }
 
-  @ApiOperation({ summary: '新增数据规则', description: '需 system:rule:write' })
+  @ApiOperation({ summary: '新增数据权限', description: '需 system:rule:write' })
   @Perms('system:rule:write')
-  @OperLog('数据规则')
+  @OperLog('数据权限')
   @Post('data-rules')
   createRule(@Body() dto: CreateDataRuleDto, @Req() req: { user: GrantRequestUser }) {
     return this.grantService.createRule(dto, req.user?.id)
   }
 
-  @ApiOperation({ summary: '修改数据规则', description: '需 system:rule:write' })
+  @ApiOperation({ summary: '修改数据权限', description: '需 system:rule:write' })
   @Perms('system:rule:write')
-  @OperLog('数据规则')
+  @OperLog('数据权限')
   @Put('data-rules/:id')
   updateRule(@Param('id') id: string, @Body() dto: UpdateDataRuleDto, @Req() req: { user: GrantRequestUser }) {
     return this.grantService.updateRule(id, dto, req.user?.id)
   }
 
-  @ApiOperation({ summary: '删除数据规则（被授权引用时拒绝）', description: '需 system:rule:write' })
+  @ApiOperation({ summary: '删除数据权限（被授权引用时拒绝）', description: '需 system:rule:write' })
   @Perms('system:rule:write')
-  @OperLog('数据规则')
+  @OperLog('数据权限')
   @Delete('data-rules/:id')
   async removeRule(@Param('id') id: string) {
     await this.grantService.removeRule(id)

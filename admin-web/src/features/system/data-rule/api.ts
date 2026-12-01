@@ -1,6 +1,6 @@
 import { getApiResult } from '@/lib/http'
 
-/** 数据规则可用资源（来自后端资源注册表） */
+/** 数据权限可用资源（来自后端资源注册表） */
 export interface DataRuleResource {
   /** 资源标识：biz_order / customer / supplier */
   code: string
@@ -57,7 +57,7 @@ export interface DataRuleUpdatePayload extends Partial<DataRuleWritePayload> {
   status?: number
 }
 
-/** 数据规则列表（后端返回数组，非分页） */
+/** 数据权限列表（后端返回数组，非分页） */
 export function fetchDataRules(resource?: string): Promise<DataRule[]> {
   const qs = new URLSearchParams()
   if (resource) qs.set('resource', resource)
@@ -96,7 +96,7 @@ export function previewDataRule(payload: DataRuleWritePayload, userId?: string):
   })
 }
 
-/** 删除数据规则（被授权引用时后端会拒绝） */
+/** 删除数据权限（被授权引用时后端会拒绝） */
 export function deleteDataRule(id: string): Promise<void> {
   return getApiResult<null>(`/backend-api/v1/data-rules/${id}`, { method: 'DELETE' }).then(() => undefined)
 }

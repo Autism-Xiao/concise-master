@@ -18,11 +18,11 @@ interface GrantFormDialogProps {
   grant: Grant | null
   /** 新增时预填的主体（从用户管理等页面跳转过来） */
   prefill?: { type: GrantSubjectType; id: string }
-  /** 从数据规则页「绑到角色」跳转过来时预选的规则 */
+  /** 从数据权限页「绑到角色」跳转过来时预选的规则 */
   prefillRuleId?: string
   /** 预选规则后锁定不可改（绑定场景规则由来源页决定） */
   lockRule?: boolean
-  /** general=通用授权；menu=只选菜单/按钮；data=选资源权限点+数据规则 */
+  /** general=通用授权；menu=只选菜单/按钮；data=选资源权限点+数据权限 */
   mode?: GrantFormMode
   /** 新增时显示「保存后继续添加」 */
   showContinue?: boolean
@@ -135,7 +135,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRul
         {
           ...(isDedicatedMode ? {} : { subjectId: [requiredSelect('主体')] }),
           permissionId: [requiredSelect('权限点')],
-          ...(isDataMode ? { ruleId: [requiredSelect('数据规则')] } : {}),
+          ...(isDataMode ? { ruleId: [requiredSelect('数据权限')] } : {}),
           reason: [requiredWith('授权理由', maxLength(300, '授权理由'))]
         },
         form
@@ -213,7 +213,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRul
   const description = isMenuMode
     ? '仅从系统菜单/按钮中选择，授权只增不减；要收紧权限请调整角色。'
     : isDataMode
-    ? '选择系统权限点并绑定数据规则，控制这个人能看到哪些行；授权只增不减。'
+    ? '选择系统权限点并绑定数据权限，控制这个人能看到哪些行；授权只增不减。'
     : '并集模型：授权只会增加权限，不能回收角色已有的权限；要少给权限请调整角色。'
 
   return (
@@ -285,7 +285,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRul
       <div className={isMenuMode ? '' : 'grid grid-cols-2 gap-4'}>
         {!isMenuMode && (
           <div className="space-y-2">
-            <Label>{isDataMode ? '数据规则' : '数据规则（可选）'}</Label>
+            <Label>{isDataMode ? '数据权限' : '数据权限（可选）'}</Label>
             <Select
               value={form.ruleId || (isDataMode ? undefined : 'none')}
               items={ruleItems}
@@ -293,13 +293,13 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRul
               disabled={lockRule}
             >
               <SelectTrigger>
-                <SelectValue placeholder={isDataMode ? '选择一条系统数据规则' : undefined} />
+                <SelectValue placeholder={isDataMode ? '绑定一条数据权限' : undefined} />
               </SelectTrigger>
               <SelectContent>
                 {!isDataMode && <SelectItem value="none">不绑定规则</SelectItem>}
                 {rules.length === 0 ? (
                   <div className="text-muted-foreground px-2 py-3 text-center text-xs">
-                    暂无可用的数据规则，请先到「用户管理 → 数据规则」创建
+                    暂无可用的数据权限，请先到「用户管理 → 数据权限」创建
                   </div>
                 ) : (
                   rules.map(rule => (
@@ -314,7 +314,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRul
               {lockRule
                 ? '本规则已由来源页选定，绑定后该主体在此权限点看到的数据行按此规则过滤，命中即覆盖角色 data_scope。'
                 : isDataMode
-                ? '规则来自系统数据规则配置，决定这条授权能看到哪些行。'
+                ? '绑定后按「数据权限」配置过滤这条授权可见的行。'
                 : '控制"能看到哪些行"；不绑则只给菜单/按钮，行范围回退角色 data_scope。'}
             </p>
             {isDataMode && <FieldError message={errors.ruleId} />}

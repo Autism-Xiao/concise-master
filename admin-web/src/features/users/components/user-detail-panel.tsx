@@ -85,7 +85,7 @@ interface UserDetailPanelProps {
   onDelete: (user: User | null) => void
   onPlatformAdmin: (user: User) => void
   onReload: () => void
-  /** 切到用户管理页的「数据规则」Tab（规则已内嵌，不再跳独立页） */
+  /** 切到用户管理页的「数据权限」Tab（规则已内嵌，不再跳独立页） */
   onOpenDataRules?: () => void
 }
 
@@ -103,7 +103,7 @@ function formatDate(value?: string | null): string {
   return String(value).replace('T', ' ').slice(0, 19)
 }
 
-/** 数据规则摘要：把规则条件拼成一句人话，便于在授权列表里看出「这条规则到底过滤什么」 */
+/** 数据权限摘要：把规则条件拼成一句人话，便于在授权列表里看出「这条规则到底过滤什么」 */
 const RESOURCE_LABELS: Record<string, string> = { customer: '客户', biz_order: '订单', supplier: '供应商' }
 const ACTION_LABELS: Record<string, string> = { all: '读写', read: '查看', write: '编辑', delete: '删除' }
 const OPERATOR_LABELS: Record<string, string> = {
@@ -148,7 +148,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const [onlineSession, setOnlineSession] = useState<OnlineUser | null>(null)
   /** 在线状态是否已确认（请求成功才画绿/红点；无权限或失败时不画，避免误标离线） */
   const [onlineChecked, setOnlineChecked] = useState(false)
-  /** 权限配置 Tab：角色列表、数据规则表（用于把 grant.ruleId 翻译成中文规则名） */
+  /** 权限配置 Tab：角色列表、数据权限表（用于把 grant.ruleId 翻译成中文规则名） */
   const [roles, setRoles] = useState<Role[]>([])
   const [dataRules, setDataRules] = useState<DataRule[]>([])
   /** 角色已授予的菜单/按钮 id（用于菜单树标记"已由角色授予"，避免重复授权） */
@@ -160,10 +160,10 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const [savingMenuGrants, setSavingMenuGrants] = useState(false)
   /** 授权过期判断的基准时刻（挂载时固定，避免渲染期调用 Date.now 破坏纯度） */
   const [now] = useState(() => Date.now())
-  /** 数据规则搜索与「展开全部」（个人菜单授权已内聚到树节点，不再需要独立明细搜索） */
+  /** 数据权限搜索与「展开全部」（个人菜单授权已内聚到树节点，不再需要独立明细搜索） */
   const [dataKeyword, setDataKeyword] = useState('')
   const [expandDataGrants, setExpandDataGrants] = useState(false)
-  /** 高级设置：数据规则属少数"收紧"场景，默认折叠，日常只展示三块配置 */
+  /** 高级设置：数据权限属少数"收紧"场景，默认折叠，日常只展示三块配置 */
   const [showAdvanced, setShowAdvanced] = useState(false)
   /** 最终生效权限视图（角色 ∪ 个人授权，带来源），避免把例外表误认为全部权限 */
   const [effectivePerms, setEffectivePerms] = useState<EffectivePermission[] | null>(null)
@@ -212,7 +212,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
     fetchMenus().then(setMenus).catch(() => setMenus([]))
   }, [])
 
-  // 权限配置 Tab 依赖：角色列表（分配弹窗）+ 数据规则表（ruleId → 规则名）
+  // 权限配置 Tab 依赖：角色列表（分配弹窗）+ 数据权限表（ruleId → 规则名）
   useEffect(() => {
     fetchRoleOptions().then(setRoles).catch(() => setRoles([]))
     fetchDataRules().then(setDataRules).catch(() => setDataRules([]))
@@ -244,9 +244,9 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
   const menuNameById = useMemo(() => new Map(menus.map(menu => [menu.id, menu.name])), [menus])
   const ruleNameById = useMemo(() => new Map(dataRules.map(rule => [rule.id, rule.name])), [dataRules])
   const ruleById = useMemo(() => new Map(dataRules.map(rule => [rule.id, rule])), [dataRules])
-  /** 数据权限：带 ruleId 的个人授权（数据规则是全局的，主体绑定在 grant.ruleId 上） */
+  /** 数据权限：带 ruleId 的个人授权（数据权限是全局的，主体绑定在 grant.ruleId 上） */
   const dataGrants = useMemo(() => (grants ?? []).filter(grant => !!grant.ruleId), [grants])
-  /** 生效中的数据规则条数（status=1 且未过期）：命中即覆盖角色档位与管辖部门 */
+  /** 生效中的数据权限条数（status=1 且未过期）：命中即覆盖角色档位与管辖部门 */
   const activeDataRuleCount = useMemo(
     () => dataGrants.filter(grant => grant.status === 1 && !(grant.expireAt && new Date(grant.expireAt).getTime() < now)).length,
     [dataGrants, now]
@@ -321,10 +321,10 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
       .catch(e => toastError(e, '删除授权失败'))
   }
 
-  /** 编辑数据规则：规则是全局的，改了会影响所有引用者，确认后切到本页「数据规则」Tab */
+  /** 编辑数据权限：规则是全局的，改了会影响所有引用者，确认后切到本页「数据权限」Tab */
   const editDataRule = (grant: Grant) => {
     const ruleName = ruleNameById.get(grant.ruleId!) ?? grant.ruleId ?? '该规则'
-    if (!window.confirm(`数据规则「${ruleName}」是全局规则，修改会影响所有引用它的授权。确认前往「数据规则」编辑？`)) return
+    if (!window.confirm(`数据权限「${ruleName}」是全局规则，修改会影响所有引用它的授权。确认前往「数据权限」编辑？`)) return
     if (onOpenDataRules) onOpenDataRules()
     else void navigate({ to: '/system/data-rule' })
   }
@@ -676,7 +676,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                     {(activeDataRuleCount > 0 || !superviseScopeActive) && (
                       <p className={`mb-2 rounded-md border px-2.5 py-1.5 text-[11px] ${activeDataRuleCount > 0 ? 'border-violet-500/40 bg-violet-500/5 text-violet-700 dark:text-violet-400' : 'border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400'}`}>
                         {activeDataRuleCount > 0
-                          ? `已有 ${activeDataRuleCount} 条生效数据规则，命中后覆盖角色范围与管辖部门，此树暂不生效`
+                          ? `已有 ${activeDataRuleCount} 条生效数据权限，命中后覆盖角色范围与管辖部门，此树暂不生效`
                           : `当前角色为「${DATA_SCOPE_LABELS[roleDataScope]}」，无需放宽；角色非「全部数据」时勾选才生效`}
                       </p>
                     )}
@@ -723,7 +723,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                 </div>
               </section>
 
-              {/* 高级设置：个人数据规则 —— 少数"收紧/按字段过滤"场景才用，默认折叠 */}
+              {/* 高级设置：个人数据权限 —— 少数"收紧/按字段过滤"场景才用，默认折叠 */}
               <section className="bg-muted/20 rounded-md border lg:col-span-2">
                 <button
                   type="button"
@@ -732,7 +732,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                 >
                   <span className="flex flex-col items-start gap-0.5">
                     <span className="flex items-center gap-2 text-sm font-medium">
-                      高级设置：个人数据规则
+                      高级设置：个人数据权限
                       <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[10px] font-normal">少数场景</span>
                       {dataGrants.length > 0 && (
                         <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-normal text-violet-600 dark:text-violet-400">{dataGrants.length} 条</span>
@@ -746,14 +746,14 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                 <div className="border-border/60 border-t pt-3">
                 <div className="flex flex-wrap items-start justify-between gap-2 px-3 pb-2">
                   <div>
-                    <p className="text-muted-foreground text-xs">命中后覆盖角色数据范围与管辖部门，须填写理由、可设到期；规则来自系统数据规则配置</p>
+                    <p className="text-muted-foreground text-xs">命中后覆盖角色数据范围与管辖部门，须填写理由、可设到期；权限来自系统「数据权限」配置</p>
                   </div>
                   {hasPermission('system:grant:write') && (
                     <Button size="sm" variant="outline" onClick={() => { setEditingGrant(null); setGrantMode('data'); setGrantFormKey(key => key + 1); setGrantFormOpen(true) }}>新增数据授权</Button>
                   )}
                 </div>
                 <div className="flex items-center gap-2 px-3 pb-2">
-                  <Input value={dataKeyword} onChange={e => setDataKeyword(e.target.value)} placeholder="搜索数据规则名称" className="h-8 flex-1 text-xs" />
+                  <Input value={dataKeyword} onChange={e => setDataKeyword(e.target.value)} placeholder="搜索数据权限名称" className="h-8 flex-1 text-xs" />
                   <label className="text-muted-foreground flex shrink-0 cursor-pointer items-center gap-1 text-xs">
                     <input type="checkbox" className="accent-primary" checked={expandDataGrants} onChange={e => setExpandDataGrants(e.target.checked)} />展开全部
                   </label>

@@ -173,7 +173,7 @@ export function DataRuleFormDialog({ open, onOpenChange, rule, onSubmit }: DataR
     <AppFormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={rule ? '编辑数据规则' : '新增数据规则'}
+      title={rule ? '编辑数据权限' : '新增数据权限'}
       description="规则只控制「能看到哪些行」，不改变菜单与按钮；通用规则作基线，精确规则按效果叠加。"
       size="lg"
       formId="data-rule-form"

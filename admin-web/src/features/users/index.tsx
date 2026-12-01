@@ -60,7 +60,7 @@ import { buildUserColumns } from './user-columns'
 
 export function UsersPage() {
   /** 状态筛选：交给接口（serverStatus 为空串表示不筛） */
-  /** 视图切换：用户列表 / 数据规则（数据规则已从独立菜单收进用户管理） */
+  /** 视图切换：用户列表 / 数据权限（数据权限已从独立菜单收进用户管理） */
   const [subView, setSubView] = useState<'users' | 'rules'>('users')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [formOpen, setFormOpen] = useState(false)
@@ -471,7 +471,7 @@ export function UsersPage() {
         </div>
       </div>
 
-      {/* 页内视图切换：数据规则不再单独出菜单，收进用户管理 */}
+      {/* 页内视图切换：数据权限不再单独出菜单，收进用户管理 */}
       <div className="flex items-center gap-1 border-b">
         <button
           type="button"
@@ -486,7 +486,7 @@ export function UsersPage() {
             onClick={() => setSubView('rules')}
             className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${subView === 'rules' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
           >
-            <ListTree className="size-3.5" />数据规则
+            <ListTree className="size-3.5" />数据权限
           </button>
         )}
       </div>

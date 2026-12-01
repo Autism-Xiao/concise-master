@@ -52,7 +52,7 @@ export const navGroups: NavGroup[] = [
       { titleKey: 'nav.system.users', url: '/system/users', icon: Users },
       { titleKey: 'nav.system.menu', url: '/system/menu', icon: ListTree },
       { titleKey: 'nav.system.role', url: '/system/role', icon: ShieldCheck },
-      // 授权管理、数据规则均已内嵌到用户管理，独立入口下掉（路由保留兼容旧书签）
+      // 授权管理、数据权限均已内嵌到用户管理，独立入口下掉（路由保留兼容旧书签）
       { titleKey: 'nav.system.dept', url: '/system/dept', icon: Network },
       { titleKey: 'nav.system.level', url: '/system/level', icon: Medal },
       { titleKey: 'nav.system.post', url: '/system/post', icon: Briefcase },
