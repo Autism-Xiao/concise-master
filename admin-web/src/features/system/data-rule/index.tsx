@@ -46,7 +46,8 @@ const OPERATOR_LABELS: Record<string, string> = {
   in: '属于列表', not_in: '不属于列表', like: '包含', self: '是本人', dept: '属本人部门'
 }
 
-export function DataRulePage() {
+/** embedded=true 时由用户管理页内嵌，隐藏自己的页级标题，避免双层标题 */
+export function DataRulePage({ embedded = false }: { embedded?: boolean } = {}) {
   const [list, setList] = useState<DataRule[] | null>(null)
   const [resources, setResources] = useState<DataRuleResource[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -223,12 +224,12 @@ export function DataRulePage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className={embedded ? 'space-y-4' : 'space-y-6'}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold">数据规则</h1>
+          {!embedded && <h1 className="text-2xl font-bold">数据规则</h1>}
           <p className="text-muted-foreground text-sm">
-            共 {rules.length} 条规则 · 规则只控制可见行；allow 取 OR，deny 取 AND NOT，精确动作优先于 all
+            共 {rules.length} 条规则 · 规则只控制可见行；日常在「用户 → 权限配置」里给个人配范围即可，规则是少数「收紧 / 按字段过滤」场景才用的高级能力
           </p>
           <p className="text-muted-foreground mt-1 text-xs">
             想批量复用：点规则行末的「绑定到角色」图标，把规则挂到角色/部门/岗位的主体 + 权限点上，该主体下所有人自动继承（个人例外可覆盖）。

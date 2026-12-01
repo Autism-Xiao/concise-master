@@ -299,7 +299,7 @@ export function GrantFormDialog({ open, onOpenChange, grant, prefill, prefillRul
                 {!isDataMode && <SelectItem value="none">不绑定规则</SelectItem>}
                 {rules.length === 0 ? (
                   <div className="text-muted-foreground px-2 py-3 text-center text-xs">
-                    暂无可用的数据规则，请先到「系统管理 → 数据规则」创建
+                    暂无可用的数据规则，请先到「用户管理 → 数据规则」创建
                   </div>
                 ) : (
                   rules.map(rule => (

@@ -59,8 +59,8 @@ function toTreeOrder(depts: DeptRaw[]): DeptNode[] {
 /**
  * 管辖部门配置（ReBAC 监管数据权限的租户端入口）：
  *
- * 勾选 = 该用户可监管哪些部门的业务数据（只对角色 data_scope 为
- * 「本部门 / 本部门及以下」的人生效；「全部」不收窄、「仅本人」不放大）。
+ * 勾选 = 该用户可监管哪些部门的业务数据（角色 data_scope 只要不是「全部数据」，
+ * 在 2/3/4 档都会放宽为「自己 ∪ 所选部门成员创建的数据」；「全部数据」无需配置）。
  * 后端保存时自动展开子孙部门，所以这里只需勾选关注的顶层节点。
  */
 export function SuperviseDeptsDialog({ open, onOpenChange, user, onSaved }: SuperviseDeptsDialogProps) {
@@ -109,7 +109,7 @@ export function SuperviseDeptsDialog({ open, onOpenChange, user, onSaved }: Supe
           <DialogDescription>
             账号：{user.realname || user.username}（{user.username}）
             <br />
-            勾选后该用户的数据可见范围额外包含所选部门成员创建的数据（仅对角色数据范围为「本部门 / 本部门及以下」的人生效）。
+            勾选后该用户的数据可见范围额外包含所选部门成员创建的数据（角色不是「全部数据」时生效，含「仅本人」档）。
           </DialogDescription>
         </DialogHeader>
 

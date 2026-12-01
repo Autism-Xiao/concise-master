@@ -41,11 +41,11 @@ export class RoleV1Controller {
 
   @ApiOperation({
     summary: '角色下拉选项（v1）',
-    description: '仅返回 id/角色名/角色编码，登录即可用；用户表单分配角色、用户列表角色筛选等跨模块下拉的数据源（不含授权明细）'
+    description: '返回 id/角色名/角色编码/数据范围档位，登录即可用；跨模块下拉数据源，也供用户详情判断管辖部门树是否生效（不含授权明细）'
   })
   @ApiOkResponse({ description: '角色选项数组' })
   @Get('options')
-  options(): Promise<Array<{ id: string; roleCode: string; roleName?: string }>> {
+  options(): Promise<Array<{ id: string; roleCode: string; roleName?: string; dataScope?: number }>> {
     return this.roleService.listOptions()
   }
 

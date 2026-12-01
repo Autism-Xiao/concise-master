@@ -1,7 +1,7 @@
 import { toastError } from '@/lib/toast-error'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
-import { Archive, Droplets, Download, Plus, Search, ShieldBan, ShieldCheck, Trash2, Upload, UserCog } from 'lucide-react'
+import { Archive, Droplets, Download, ListTree, Plus, Search, ShieldBan, ShieldCheck, Trash2, Upload, UserCog, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { useFeature } from '@/lib/features'
 import { Button } from '@/components/ui/button'
@@ -26,6 +26,7 @@ import { SuperviseDeptsDialog } from './components/supervise-depts-dialog'
 import { UserPersonalMenusDialog } from './components/user-personal-menus-dialog'
 import { UserDetailPanel } from './components/user-detail-panel'
 import { UserCardList } from './components/user-card-list'
+import { DataRulePage } from '@/features/system/data-rule'
 import { fetchOnlineUsers } from '@/features/ops/online/api'
 import { BATCH_WATERMARK_MODE_LABEL, BatchWatermarkDialog } from './components/batch-watermark-dialog'
 import {
@@ -60,6 +61,8 @@ import { buildUserColumns } from './user-columns'
 
 export function UsersPage() {
   /** 状态筛选：交给接口（serverStatus 为空串表示不筛） */
+  /** 视图切换：用户列表 / 数据规则（数据规则已从独立菜单收进用户管理） */
+  const [subView, setSubView] = useState<'users' | 'rules'>('users')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<User | null>(null)
@@ -479,6 +482,29 @@ export function UsersPage() {
         </div>
       </div>
 
+      {/* 页内视图切换：数据规则不再单独出菜单，收进用户管理 */}
+      <div className="flex items-center gap-1 border-b">
+        <button
+          type="button"
+          onClick={() => setSubView('users')}
+          className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${subView === 'users' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+        >
+          <Users className="size-3.5" />用户列表
+        </button>
+        {hasPermission('system:rule:list') && (
+          <button
+            type="button"
+            onClick={() => setSubView('rules')}
+            className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${subView === 'rules' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+          >
+            <ListTree className="size-3.5" />数据规则
+          </button>
+        )}
+      </div>
+
+      {subView === 'rules' ? (
+        <DataRulePage embedded />
+      ) : (
       <div className="items-start gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
         {/* 左：用户列表（保留勾选框与批量操作） */}
         <div className="min-w-0 space-y-3">
@@ -547,6 +573,7 @@ export function UsersPage() {
             onDelete={setDeleting}
             onPlatformAdmin={handlePlatformAdmin}
             onReload={reload}
+            onOpenDataRules={() => setSubView('rules')}
           />
         </div>
 
@@ -751,6 +778,7 @@ export function UsersPage() {
           onConfirm={() => batchStatusTarget && handleBatchStatus(batchStatusTarget)}
         />
       </div>
+      )}
     </div>
   )
 }

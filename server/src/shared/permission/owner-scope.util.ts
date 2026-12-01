@@ -12,12 +12,13 @@ import { applyPolicyScope, type ResolvedRule } from './data-policy.util'
  * 为什么不另造一套权限模型：项目已有 sys_role.data_scope（1 全部 / 2 本部门及以下 /
  * 3 本部门 / 4 仅本人），这里直接复用它作为「业务数据可见范围」的判定，语义统一。
  *
- * 档位映射：
- * - 平台管理员 / data_scope=ALL(1) → 不过滤（看全部）
- * - data_scope=SELF_ONLY(4) → 只看自己创建（owner 列 = 当前用户 id）
- * - data_scope=部门档(2/3) → 自己创建 ∪ 被授权监管部门成员创建
+ * 档位映射（data_scope>1 即收窄档，管辖部门在所有收窄档都参与放宽）：
+ * - 平台管理员 / data_scope=ALL(1) → 不过滤（看全部），管辖部门无需配置
+ * - data_scope=收窄档(2/3/4) + 有监管授权 → 自己创建 ∪ 被授权监管部门成员创建
  *   监管部门来自 sys_user_supervise_dept（ReBAC 轻量版），由 actor.superviseDeptIds 携带；
  *   没有监管授权时退化为「仅本人」——宁可少看，不可越权。
+ *   注意：SELF_ONLY(4) 也支持监管放宽，这是「角色定基线、个人例外只放宽」模型的落地：
+ *   角色给严格档位做基线，个人管辖部门在基线上额外放开几个部门。
  *
  * 为什么业务表不加 dept_id：customer/order 用 createBy（sys_user.id），
  * 部门归属存在 sys_user_depart 多对多表里。这里用 EXISTS 子查询从 owner 反查其所属部门，
@@ -40,8 +41,6 @@ export interface OwnerScopeActor {
 
 /** data_scope 数值（与 user.service 的 DATA_SCOPE 常量保持一致，避免 shared → modules 反向依赖） */
 const DATA_SCOPE_ALL = 1
-const DATA_SCOPE_DEPT_AND_CHILDREN = 2
-const DATA_SCOPE_DEPT_ONLY = 3
 
 /** 多角色取最小 data_scope：数值越小权限越大（与 user.service.applyDataScope 同口径） */
 function minScope(actor: OwnerScopeActor): number {
@@ -75,7 +74,7 @@ export function applyOwnerScope<T extends ObjectLiteral>(
   const current = actor as OwnerScopeActor
   const scope = minScope(current)
   const deptIds = (current.superviseDeptIds ?? []).filter(Boolean)
-  const isDeptScope = (scope === DATA_SCOPE_DEPT_AND_CHILDREN || scope === DATA_SCOPE_DEPT_ONLY) && deptIds.length > 0
+  const isDeptScope = scope > DATA_SCOPE_ALL && deptIds.length > 0
 
   if (isDeptScope) {
     // 部门档 + 有监管授权：自己创建 ∪ 被监管部门成员创建。

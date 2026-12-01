@@ -142,11 +142,15 @@ export class RoleService extends BaseService<RoleEntity> {
     return roles
   }
 
-  /** 角色下拉选项：只暴露 id/名称/编码，供用户表单分配角色、列表筛选（登录即可用，不含授权明细）；停用角色不给新分配 */
-  async listOptions(): Promise<Array<{ id: string; roleCode: string; roleName?: string }>> {
+  /**
+   * 角色下拉选项：供用户表单分配角色、列表筛选、用户详情判断数据范围档位（登录即可用，不含授权明细）。
+   * dataScope 供用户详情页判断「管辖部门树是否生效」，仅档位数字、不涉及授权明细，可安全暴露。
+   * 停用角色不给新分配。
+   */
+  async listOptions(): Promise<Array<{ id: string; roleCode: string; roleName?: string; dataScope?: number }>> {
     const qb = this.roleRepository
       .createQueryBuilder('role')
-      .select(['role.id', 'role.roleCode', 'role.roleName'])
+      .select(['role.id', 'role.roleCode', 'role.roleName', 'role.dataScope'])
       .where('role.status = 1')
       .orderBy('role.createTime', 'ASC')
     applyTenantScope(qb, 'role')

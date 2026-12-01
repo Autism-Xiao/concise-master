@@ -84,6 +84,8 @@ interface UserDetailPanelProps {
   onDelete: (user: User | null) => void
   onPlatformAdmin: (user: User) => void
   onReload: () => void
+  /** 切到用户管理页的「数据规则」Tab（规则已内嵌，不再跳独立页） */
+  onOpenDataRules?: () => void
 }
 
 function DetailRow({ label, children }: { label: string; children?: React.ReactNode }) {
@@ -129,7 +131,7 @@ function describeRule(rule?: DataRule | null): string {
  * 档案 Tab 按需求砍掉，原基础字段并入「基本信息」。
  */
 export function UserDetailPanel(props: UserDetailPanelProps) {
-  const { user, refreshToken, superviseDeptEnabled, onEdit, onResetPassword, onStatus, onEmployment, onCancel, onKick, onUnlock, onWatermark, onVip, onDelete, onPlatformAdmin, onReload } = props
+  const { user, refreshToken, superviseDeptEnabled, onEdit, onResetPassword, onStatus, onEmployment, onCancel, onKick, onUnlock, onWatermark, onVip, onDelete, onPlatformAdmin, onReload, onOpenDataRules } = props
   const navigate = useNavigate()
   const [tab, setTab] = useState<'basic' | 'permission'>('basic')
   const [detail, setDetail] = useState<User | null>(null)
@@ -274,8 +276,8 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
     return scopes.length ? Math.min(...scopes) : 1
   }, [current?.roles, roles])
   const DATA_SCOPE_LABELS: Record<number, string> = { 1: '全部数据', 2: '本部门及以下', 3: '本部门', 4: '仅本人' }
-  /** 管辖部门只在角色 2/3 档生效；1 全量不过滤、4 仅本人，勾了也不起作用 */
-  const superviseScopeActive = roleDataScope === 2 || roleDataScope === 3
+  /** 管辖部门在所有收窄档(2/3/4)都放宽；只有"全部数据"(1)不需要（本来就看全部） */
+  const superviseScopeActive = roleDataScope > 1
 
   /** 角色已授予的菜单 id：并发拉取当前用户的每个角色，用于菜单树标记避免重复授权 */
   const userRoleIds = useMemo(() => (current?.roles ?? []).map(role => role.id), [current?.roles])
@@ -318,11 +320,12 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
       .catch(e => toastError(e, '删除授权失败'))
   }
 
-  /** 编辑数据规则：规则是全局的，改了会影响所有引用者，确认后跳转到数据规则页 */
+  /** 编辑数据规则：规则是全局的，改了会影响所有引用者，确认后切到本页「数据规则」Tab */
   const editDataRule = (grant: Grant) => {
     const ruleName = ruleNameById.get(grant.ruleId!) ?? grant.ruleId ?? '该规则'
-    if (!window.confirm(`数据规则「${ruleName}」是全局规则，修改会影响所有引用它的授权。确认前往数据规则页编辑？`)) return
-    void navigate({ to: '/system/data-rule' })
+    if (!window.confirm(`数据规则「${ruleName}」是全局规则，修改会影响所有引用它的授权。确认前往「数据规则」编辑？`)) return
+    if (onOpenDataRules) onOpenDataRules()
+    else void navigate({ to: '/system/data-rule' })
   }
 
   /** 菜单树勾选即落库：新增/移除 sys_grant，理由使用快捷授权默认值，到期可在明细里再改 */
@@ -538,21 +541,6 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
           </div>
         ) : (
           <div className="space-y-4">
-            {/* 汇总：先讲清权限来源，再展示数量，避免把系统角色权限误认为个人授权 */}
-            <div className="bg-primary/5 rounded-md border p-3 text-xs">
-              <p className="font-medium">最终权限 = 系统分配（角色）∪ 个人例外（菜单 + 数据范围）</p>
-              <p className="text-muted-foreground mt-1 leading-relaxed">
-                日常按下面三块配置即可，个人例外只做「放宽」、和角色合并，不覆盖角色：
-              </p>
-              <ul className="text-muted-foreground mt-1 space-y-0.5 leading-relaxed">
-                <li>· <strong className="text-foreground font-medium">角色</strong>：系统分配的菜单与数据范围基线，绝大多数人只配这一项；</li>
-                <li>· <strong className="text-foreground font-medium">个人菜单授权</strong>：在角色之外额外开放入口，点一下即加；</li>
-                <li>· <strong className="text-foreground font-medium">管辖部门</strong>：在角色数据范围之外额外放宽到这些部门，点选即合并。</li>
-              </ul>
-              <p className="text-muted-foreground mt-2 leading-relaxed">
-                少数场景需要「收紧」（如角色给了全部、这个人却只看本人）或按字段过滤时，才用下方的「高级设置 → 个人数据规则」，日常无需理会。
-              </p>
-            </div>
             {expiringGrants.some(grant => grant.subjectType === 'user' && grant.subjectId === userId) && (
               <div className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
                 该用户有 {expiringGrants.filter(grant => grant.subjectType === 'user' && grant.subjectId === userId).length} 条授权将在 7 天内到期，请及时续期或解绑。
@@ -600,10 +588,9 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b pb-3">
-              <span className="text-muted-foreground text-xs">角色（系统分配）<strong className="text-foreground ml-1 text-sm tabular-nums">{current.roles?.length ?? 0}</strong></span>
-              <span className="text-muted-foreground text-xs">个人菜单授权（放宽）<strong className="text-foreground ml-1 text-sm tabular-nums">{menuGrants.length}</strong></span>
-              <span className="text-muted-foreground text-xs">管辖部门（放宽数据范围）<strong className="text-foreground ml-1 text-sm tabular-nums">{superviseDeptIds.length}</strong></span>
-              <span className="text-muted-foreground ml-auto text-right text-[11px]">个人例外只做放宽，与角色合并</span>
+              <span className="text-muted-foreground text-xs">已配角色 <strong className="text-foreground ml-1 text-sm tabular-nums">{current.roles?.length ?? 0}</strong></span>
+              <span className="text-muted-foreground text-xs">额外菜单 <strong className="text-foreground ml-1 text-sm tabular-nums">{menuGrants.length}</strong></span>
+              <span className="text-muted-foreground text-xs">管辖部门 <strong className="text-foreground ml-1 text-sm tabular-nums">{superviseDeptIds.length}</strong></span>
             </div>
 
             {/* 角色配置：系统分配的基础权限，与个人例外授权明确区分 */}
@@ -672,7 +659,7 @@ export function UserDetailPanel(props: UserDetailPanelProps) {
                           当前角色数据范围为「{DATA_SCOPE_LABELS[roleDataScope]}」，此处勾选暂不生效
                         </p>
                         <p className="text-muted-foreground mt-1 text-[11px]">
-                          仅当角色数据范围为「本部门 / 本部门及以下」时才扩大可见范围；可先配置，待角色档位调整后自动生效
+                          只要角色不是「全部数据」（即本部门 / 本部门及以下 / 仅本人），勾选即扩大可见范围；「全部数据」本来就能看全部，无需配置
                         </p>
                       </div>
                     )}
