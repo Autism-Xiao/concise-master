@@ -255,38 +255,45 @@ tr:hover > .table-sticky-action-popover {
   height: 0;
 }
 
-/* 侧边栏与任意 data-scroll 容器（main/tabs/dialog/tree…）：细窄滚动条，默认透明，鼠标进入滚动区域时显现。
-   注意：main 值被 tenant-scope-provider / watermark 用 main[data-scroll="main"] 查询，勿改名。 */
-[data-sidebar='content'],
-[data-scroll] {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+/* ---------- 全局滚动条：细窄，hover 淡入、离开后渐变消失（VS Code 手感） ----------
+   ::-webkit-scrollbar-thumb 不支持 transition / keyframes（浏览器限制），
+   所以用 @property 注册可插值的颜色变量，由容器对变量做过渡，thumb 只读变量。
+   规则放在 @layer base：全局生效的同时，Tailwind utilities（如 page-tabs 的
+   [scrollbar-width:none]）仍能按需覆盖个别容器。 */
+@property --sb-thumb {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
 }
-[data-sidebar='content']:hover,
-[data-scroll]:hover {
-  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent) transparent;
-}
-[data-sidebar='content']::-webkit-scrollbar,
-[data-scroll]::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-[data-sidebar='content']::-webkit-scrollbar-track,
-[data-scroll]::-webkit-scrollbar-track {
-  background: transparent;
-}
-[data-sidebar='content']::-webkit-scrollbar-thumb,
-[data-scroll]::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 999px;
-}
-[data-sidebar='content']:hover::-webkit-scrollbar-thumb,
-[data-scroll]:hover::-webkit-scrollbar-thumb {
-  background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
-}
-[data-sidebar='content']::-webkit-scrollbar-thumb:hover,
-[data-scroll]::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+
+@layer base {
+  * {
+    --sb-thumb: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sb-thumb) transparent;
+    /* 淡出：离开后延迟 400ms，再 900ms 渐变消失（transition 简写顺序：属性 时长 缓动 延迟） */
+    transition: --sb-thumb 900ms ease-out 400ms;
+  }
+  *:hover {
+    /* 淡入：鼠标进入滚动区域时 130ms 快速出现 */
+    --sb-thumb: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    transition: --sb-thumb 130ms ease-out;
+  }
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  /* 滚动条伪元素不支持 transition，颜色动画全部由上面的 --sb-thumb 变量完成 */
+  *::-webkit-scrollbar-thumb {
+    background: var(--sb-thumb);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+  }
 }
 
 /* ---------- 登录页滑动验证码（rc-slider-captcha）视觉对齐设计系统 ----------
