@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { activateTwoFactor, deactivateTwoFactor, fetchTwoFactorStatus, regenerateBackupCodes, setupTwoFactor } from '@/features/auth/api'
+import { refreshAccessToken } from '@/lib/http'
 
 /**
  * 两步验证卡片（系统设置-账户）
@@ -76,6 +77,9 @@ export function TwoFactorCard() {
     setBusy(true)
     try {
       const res = await activateTwoFactor(setupCode)
+      // 绑定成功后立刻换令牌：mfaPending 写在 JWT 里，旧令牌会一直带着标记，
+      // 不换令牌的话超管仍被 PermsGuard 拦着，得等 2 小时到期才发现没生效
+      void refreshAccessToken()
       setEnabled(true)
       setSetupOpen(false)
       // 备份码只在这里出现一次，立刻弹出来让用户保存

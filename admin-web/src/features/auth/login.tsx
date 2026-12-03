@@ -88,33 +88,43 @@ export function LoginPage() {
   // 验证码收进弹框：表单里只占一行触发条，点开才加载图片（每次打开都是新题，图自然变化）
   const [captchaOpen, setCaptchaOpen] = useState(false)
   const closeTimer = useRef<number | undefined>(undefined)
-  // 后端是否要求滑块（CAPTCHA_ENABLED）：false 时整块隐藏、提交不传 ticket。
-  // 默认 true 保证「未知状态」下不会静默放开验证；真实值由挂载时的探测覆盖。
-  const [captchaRequired, setCaptchaRequired] = useState(true)
+  // 后端是否要求滑块（系统参数 feature.auth.captcha + 部署总闸 CAPTCHA_ENABLED）。
+  // 默认 false + checked=false：探测确认开启前不渲染任何验证图形——
+  // 关闭验证码后开登录页不该先闪一下滑块再消失；服务端仍是最终防线（开着却没票据会回 417，下面会重新探测补回）。
+  const [captchaRequired, setCaptchaRequired] = useState(false)
+  const [captchaChecked, setCaptchaChecked] = useState(false)
   // 验证码服务不可用（如后端没启 Redis）：滑块取不到图，必须让用户看到原因，而不是反复点进「加载失败」
   const [captchaError, setCaptchaError] = useState<string | null>(null)
 
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])
 
-  // 挂载时探测一次：后端关了验证码就不显示滑块，也不生成图片（避免每次进登录页都白算一张图）
-  useEffect(() => {
-    let alive = true
-    // 顺手取请求加密公钥（后端 ENCRYPT_ENABLED=false 时静默 no-op，sessionStorage 不留缓存）
-    fetchEncryptPublicKey().catch(() => undefined)
-    fetchCaptcha()
-      .then(data => {
-        if (!alive) return
-        setCaptchaRequired(!!data.enabled)
-        setCaptchaError(null)
-      })
-      .catch((err: unknown) => {
-        if (!alive) return
-        setCaptchaError(err instanceof Error ? err.message : '验证码服务不可用')
-      })
-    return () => {
-      alive = false
+  // 探测开关：后端关了就不显示滑块、不生成图片。
+  // 除挂载外，页面重新可见时也探一次——管理员可能在另一个标签页的参数配置里改了开关，
+  // 用户切回来时图形应该立刻跟着变，而不是停在旧状态。
+  const probeCaptcha = useCallback(async () => {
+    try {
+      const data = await fetchCaptcha()
+      setCaptchaRequired(!!data.enabled)
+      setCaptchaError(null)
+    } catch (err: unknown) {
+      // 探测失败不猜「开启」：让服务端在登录时兜底（417），前端再补探测
+      setCaptchaRequired(false)
+      setCaptchaError(err instanceof Error ? err.message : '验证码服务不可用')
+    } finally {
+      setCaptchaChecked(true)
     }
   }, [])
+
+  useEffect(() => {
+    // 顺手取请求加密公钥（后端 ENCRYPT_ENABLED=false 时静默 no-op，sessionStorage 不留缓存）
+    fetchEncryptPublicKey().catch(() => undefined)
+    void probeCaptcha()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void probeCaptcha()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [probeCaptcha])
 
   const validateField = (field: 'account' | 'password', value: string) => {
     const msg = value.trim() ? undefined : t(`login.${field}Required`)
@@ -132,15 +142,27 @@ export function LoginPage() {
   }
 
   // 拉取滑块挑战（组件挂载/刷新时自动调用）；加载失败由组件展示「加载失败」状态
+  // 请求去重：StrictMode 下 useMount 会执行两次，不去重就会连拉两张图、弹框里图片「跳两下」。
+  // 同一时刻复用同一个 Promise，两次回调拿到同一张图（对象引用相同，React 不会重渲染）。
+  const captchaRequestRef = useRef<Promise<{ bgUrl: string; puzzleUrl: string }> | null>(null)
   const requestCaptcha = useCallback(async () => {
-    const data = await fetchCaptcha()
-    if (!data.enabled) {
-      // 后端已关闭验证码：收起滑块，且不要拿空图去渲染
-      setCaptchaRequired(false)
-      throw new Error('后端已关闭滑块验证码')
+    if (!captchaRequestRef.current) {
+      captchaRequestRef.current = (async () => {
+        try {
+          const data = await fetchCaptcha()
+          if (!data.enabled) {
+            // 后端已关闭验证码：收起滑块，且不要拿空图去渲染
+            setCaptchaRequired(false)
+            throw new Error('后端已关闭滑块验证码')
+          }
+          captchaIdRef.current = data.captchaId ?? ''
+          return { bgUrl: data.bgUrl ?? '', puzzleUrl: data.puzzleUrl ?? '' }
+        } finally {
+          captchaRequestRef.current = null
+        }
+      })()
     }
-    captchaIdRef.current = data.captchaId ?? ''
-    return { bgUrl: data.bgUrl ?? '', puzzleUrl: data.puzzleUrl ?? '' }
+    return captchaRequestRef.current
   }, [])
 
   // 拖拽结束：把位移 x 交给后端校验，通过则拿到一次性 ticket；reject（抛错）= 验证失败，组件自动刷新换新图
@@ -223,8 +245,9 @@ export function LoginPage() {
     if (lockedOut) return
     setSubmitError(null)
     if (!validateForm()) return
-    // 只有后端要求验证码时才卡 ticket；关闭验证码的部署不该被这一步挡住登录
-    if (captchaRequired && !captchaTicket) {
+    // 只有探测确认开启时才卡 ticket；关闭验证码的部署不该被这一步挡住登录。
+    // 探测还没回来时先放行，后端真要求会回 417，届时补探测再提交（见下方 CAPTCHA_REQUIRED 分支）
+    if (captchaChecked && captchaRequired && !captchaTicket) {
       toast.error(t('login.captchaRequired'))
       return
     }
@@ -238,7 +261,7 @@ export function LoginPage() {
         username: account.trim(),
         password,
         // 后端关闭验证码时不传：避免把一个空字符串当成「有票据」送过去
-        captchaTicket: captchaRequired ? ticketRef.current : undefined,
+        captchaTicket: captchaChecked && captchaRequired ? ticketRef.current : undefined,
         // 未开启 2FA 的账号传了后端也不校验，统一带上有状态更简单
         totpCode: needTotp ? totpCode : undefined,
         // 记住登录（方案 C）：后端签发 Redis 凭证；后端未启用时返回体里没有 rememberToken
@@ -261,6 +284,11 @@ export function LoginPage() {
       if (isApiError(err)) {
         if (err.code === BIZ_CODE.TOTP_REQUIRED) setNeedTotp(true)
         if (err.code === BIZ_CODE.TOTP_INVALID) setTotpCode('')
+        // 参数配置是运行时可改的：管理员在用户停留登录页期间开启了验证码，
+        // 本次提交被后端拦下（417），重新探测开关把滑块补回来，下次就能正常验证
+        if (err.code === BIZ_CODE.CAPTCHA_REQUIRED) {
+          void probeCaptcha()
+        }
       }
       toast.error(message)
       resetCaptcha()
@@ -409,7 +437,7 @@ export function LoginPage() {
                 </div>
               </div>
             </div>
-            {/* 滑块验证码：后端 CAPTCHA_ENABLED=false 时整块不渲染（登录也不要求 ticket） */}
+            {/* 滑块验证码：后端验证码开关关闭时整块不渲染（登录也不要求 ticket） */}
             {captchaRequired && !captchaError && (
               <div className="space-y-2">
                 <Label>{t('login.captcha')}</Label>
@@ -438,7 +466,7 @@ export function LoginPage() {
                 </button>
               </div>
             )}
-            {/* 验证码取不到图（后端开了 CAPTCHA_ENABLED 但 Redis 没启用等）：直接说明原因，别让用户对着「加载失败」反复点 */}
+            {/* 验证码取不到图（后端已开启但 Redis 没启用等）：直接说明原因，别让用户对着「加载失败」反复点 */}
             {captchaError && (
               <div className="border-destructive/40 bg-destructive/5 text-destructive flex items-start gap-2 rounded-md border px-3 py-2 text-xs">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -531,6 +559,8 @@ export function LoginPage() {
             actionRef={sliderRef}
             request={requestCaptcha}
             onVerify={handleCaptchaVerify}
+            // 快速响应时（本地/内网几十毫秒）不闪 loading 占位，直接出图，避免弹框「跳一下」
+            loadingDelay={150}
             className="captcha-slider"
             style={{
               width: 320,

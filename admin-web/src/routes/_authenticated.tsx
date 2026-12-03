@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { TabPageRenderer } from '@/components/layout/tab-page-renderer'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { ForceChangePasswordDialog } from '@/components/forced-change-password-dialog'
+import { MfaPendingDialog } from '@/components/mfa-pending-dialog'
 import { ServiceStatusBanner } from '@/components/service-status-banner'
 import { Watermark } from '@/components/watermark'
 import { TabsProvider } from '@/context/tabs-provider'
@@ -57,6 +58,9 @@ function AuthenticatedLayout() {
 
   return (
     <SidebarProvider key={settings.layout} defaultOpen={settings.layout === 'default'}>
+      {/* 平台超管未绑定 2FA 时引导绑定；允许关闭，本次会话不再打扰。
+          先于改密弹窗挂载：两者同时出现时改密盖在上面，改完才露出这一层 */}
+      <MfaPendingDialog />
       {/* 密码过期/管理员标记强制改密：盖在所有内容之上，改完才放行（存 sessionStorage，刷新不丢） */}
       {needsPasswordChange() && <ForceChangePasswordDialog />}
       <TabsProvider>
