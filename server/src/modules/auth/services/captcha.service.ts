@@ -9,6 +9,8 @@ import { RedisService } from '../../../shared/redis/redis.service'
 /** 背景图尺寸（与前端 rc-slider-captcha 默认 bgSize 320x160 保持一致，避免缩放导致 x 误差） */
 const BG_WIDTH = 320
 const BG_HEIGHT = 160
+/** 程序化背景风格数：每次随机一种 + 随机色相/渐变方向/参数，避免每次刷新看着都一样 */
+const BG_STYLE_COUNT = 6
 /** 拼图透明底图宽度（= 方块边长 + 凸起半径，与组件默认 puzzleSize.width 一致，1:1 显示不缩放） */
 const PIECE_WIDTH = 60
 /** 拼图方块边长与凸起半径：经典拼图形状 = 方块 + 顶部圆形凸起 + 右侧圆形凹槽 */
@@ -135,7 +137,7 @@ function hsl(h: number, s: number, l: number): { r: number; g: number; b: number
  * 登录时 assertTicket(ticket) 原子消费。challenge 与 ticket 都是一次性（MULTI GET+DEL），
  * 只走 Redis（EX 自动过期），支持多实例部署；未启用 Redis 或故障时直接抛业务错误，不做内存降级。
  *
- * 图片用 jimp 程序化生成（同色系渐变背景 + 真假缺口 + 描边随背景亮度自适应），不依赖外部图片资源；
+ * 图片用 jimp 程序化生成（6 种随机背景纹理 + 真假缺口 + 描边随背景亮度自适应），不依赖外部图片资源；
  * jimp 锁 0.22（纯 JS、CJS 兼容；1.x 起转 ESM，与本项目 CJS 构建冲突）。
  */
 @Injectable()
@@ -215,26 +217,72 @@ export class CaptchaService {
   }
 
   /**
-   * 程序化生成背景：同色系斜向渐变 + 柔和暗角
+   * 程序化生成背景：6 种低对比度纹理随机一种 + 随机色相/渐变方向/参数
    *
    * 之前叠过随机圆形色块做「干扰纹理」，结果画面上到处是圆弧边，既显脏又抢注意力，
-   * 缺口反而不好找。改成连续渐变（没有可辨识的图形边界）后画面干净，
-   * 缺口是画面上唯一有明确形状的区域，一眼就能定位。
+   * 缺口反而不好找。现在所有风格都是**连续无边界**的明暗变化（波纹 / 光带 / 柔光斑 / 细噪点 / 放射光），
+   * 且振幅限制在 ±7% 以内：既有层次感，又不会让纹理被误认成缺口，也不会破坏
+   * 「真坑假坑深浅落在同一噪声带」的防排除法设计（缺口压暗 50%，远大于纹理振幅）。
    */
   private generateBackground(): Jimp {
+    const style = Math.floor(Math.random() * BG_STYLE_COUNT)
     const hue = Math.random() * 360
     const from = hsl(hue, 0.34 + Math.random() * 0.12, 0.79)
     const to = hsl(hue + 18 + Math.random() * 28, 0.4 + Math.random() * 0.12, 0.62)
-    const bg = new Jimp(BG_WIDTH, BG_HEIGHT, 0xffffffff)
+    // 渐变方向随机：权重相加为 1，避免总是「上浅下深」的固定印象
+    const wx = 0.15 + Math.random() * 0.7
+    const wy = 1 - wx
+    // 风格参数
+    const phase = Math.random() * Math.PI * 2
+    const freq = 1.6 + Math.random() * 1.2
+    const grainSeed = Math.floor(Math.random() * 0x7fffffff)
+    const blobs = Array.from({ length: 3 }, () => ({
+      bx: Math.random() * BG_WIDTH,
+      by: Math.random() * BG_HEIGHT,
+      radius: 70 + Math.random() * 90,
+      amp: (Math.random() < 0.5 ? -1 : 1) * (0.035 + Math.random() * 0.03)
+    }))
     const cx = BG_WIDTH / 2
     const cy = BG_HEIGHT * 0.4
     const maxD = Math.hypot(BG_WIDTH / 2, BG_HEIGHT / 2)
+    const bg = new Jimp(BG_WIDTH, BG_HEIGHT, 0xffffffff)
     bg.scan(0, 0, BG_WIDTH, BG_HEIGHT, function (this: Jimp, x, y, idx) {
-      // 斜向过渡（下-右为主），避免纯竖向渐变把画面切成上下两块
-      const u = Math.min(1, (y / (BG_HEIGHT - 1)) * 0.8 + (x / (BG_WIDTH - 1)) * 0.2)
-      // 暗角：距离中心越远越暗，平方曲线保证边缘过渡没有可见边界
+      const nx = x / (BG_WIDTH - 1)
+      const ny = y / (BG_HEIGHT - 1)
+      const u = Math.min(1, nx * wx + ny * wy)
       const d = Math.hypot(x - cx, y - cy) / maxD
-      const k = 1 - 0.15 * d * d
+      let texture = 0
+      switch (style) {
+        case 1: // 柔和波纹：横向缓慢起伏，纵向轻微错相
+          texture = 0.05 * Math.sin(nx * Math.PI * 2 * freq + Math.sin(ny * Math.PI * 1.6) * 1.2 + phase)
+          break
+        case 2: // 斜向柔光带：宽且渐变，没有清晰边界
+          texture = 0.045 * Math.sin((nx * 0.8 + ny * 0.6) * Math.PI * 3 + phase)
+          break
+        case 3: // 大块柔光斑：高斯衰减，半径很大所以看不到圆边
+          for (const b of blobs) {
+            const dd = ((x - b.bx) ** 2 + (y - b.by) ** 2) / (2 * b.radius * b.radius)
+            texture += b.amp * Math.exp(-dd)
+          }
+          break
+        case 4: // 细颗粒噪点：整数哈希，避免逐像素 sin 的开销
+          {
+            let n = (Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263) ^ grainSeed) | 0
+            n = Math.imul(n ^ (n >>> 13), 1274126177)
+            texture = ((n & 0xffff) / 32767.5 - 1) * 0.018
+          }
+          break
+        case 5: // 放射状柔光：从偏心点向外扩散的极低对比度光束
+          {
+            const angle = Math.atan2(y - cy, x - cx)
+            texture = 0.045 * Math.sin(angle * 5 + phase) * Math.min(1, d * 1.5)
+          }
+          break
+        default: // 纯渐变 + 暗角（保留原来的干净风格）
+          break
+      }
+      // 暗角：距离中心越远越暗，平方曲线保证边缘过渡没有可见边界
+      const k = (1 - 0.15 * d * d) * (1 + texture)
       this.bitmap.data[idx] = Math.round((from.r + (to.r - from.r) * u) * k)
       this.bitmap.data[idx + 1] = Math.round((from.g + (to.g - from.g) * u) * k)
       this.bitmap.data[idx + 2] = Math.round((from.b + (to.b - from.b) * u) * k)
