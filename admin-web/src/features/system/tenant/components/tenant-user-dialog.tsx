@@ -20,6 +20,8 @@ interface Candidate {
   id: string
   username: string
   realname: string
+  /** 平台管理员不可加入租户：走平台视角全局透传，不需要租户成员身份 */
+  isPlatformAdmin?: number
 }
 
 /**
@@ -59,7 +61,14 @@ export function TenantUserDialog({ tenant, open, onOpenChange, onSaved }: Tenant
     let alive = true
     const timer = setTimeout(() => {
       fetchUsers(keyword)
-        .then(result => alive && setCandidates(result.records.map(item => ({ id: item.id, username: item.username, realname: item.realname ?? '' }))))
+        .then(result =>
+          alive &&
+          setCandidates(
+            result.records
+              .filter(item => Number(item.isPlatformAdmin) !== 1)
+              .map(item => ({ id: item.id, username: item.username, realname: item.realname ?? '', isPlatformAdmin: item.isPlatformAdmin }))
+          )
+        )
         .catch(() => alive && setCandidates([]))
     }, 250)
     return () => {

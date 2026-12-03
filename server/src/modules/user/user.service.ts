@@ -875,7 +875,8 @@ export class UserService extends BaseService<UserEntity> {
       qb.andWhere('1 = 0')
       return
     }
-    qb.andWhere('EXISTS (SELECT 1 FROM `sys_user_tenant` ut WHERE ut.`user_id` = user.id AND ut.`tenant_id` = :scopeTenantId AND ut.`status` = 0)', {
+    // 表名/列名不加反引号：MySQL 与 PostgreSQL 都接受普通标识符，反引号只有 MySQL 认
+    qb.andWhere('EXISTS (SELECT 1 FROM sys_user_tenant ut WHERE ut.user_id = user.id AND ut.tenant_id = :scopeTenantId AND ut.status = 0)', {
       scopeTenantId: tenantId
     })
   }

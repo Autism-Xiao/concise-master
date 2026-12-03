@@ -658,6 +658,8 @@ export class TenantService {
       .from('sys_user', 'u')
       .innerJoin(UserTenantEntity, 'ut', 'ut.user_id = u.id AND ut.tenant_id = :tenantId', { tenantId })
       .where('u.del_flag = 0')
+      // 平台管理员不该以成员身份出现在任何租户里（历史脏数据行不再展示）
+      .andWhere('u.is_platform_admin = 0')
 
     const keyword = query.keyword?.trim()
     if (keyword) {
@@ -683,7 +685,14 @@ export class TenantService {
    */
   async assignUsers(tenantId: number, userIds: string[]): Promise<{ added: number; removed: number }> {
     await this.findOne(tenantId)
-    const targetIds = [...new Set(userIds.filter(Boolean))]
+    // 平台管理员走「平台视角」全局透传，不属于任何租户成员体系：
+    // 拦掉历史脏数据里可能出现的 admin 行（候选端已过滤，这里兜底），避免占成员名额
+    const platformAdminRows = await queryRaw<Array<{ id: string }>>(
+      this.dataSource,
+      'SELECT id FROM sys_user WHERE is_platform_admin = 1 AND del_flag = 0'
+    )
+    const platformAdminIds = new Set(platformAdminRows.map(row => row.id))
+    const targetIds = [...new Set(userIds.filter(Boolean))].filter(id => !platformAdminIds.has(id))
 
     let removedUserIds: string[] = []
     const result = await this.dataSource.transaction(async manager => {
