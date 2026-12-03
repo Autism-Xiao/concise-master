@@ -13,7 +13,7 @@ export class LoginDto {
   password: string
 
   @ApiPropertyOptional({
-    description: '滑块验证通过后由 POST /auth/captcha/verify 返回的一次性票据（CAPTCHA_ENABLED=true 时必填，2 分钟内有效、只能用一次）',
+    description: '滑块验证通过后由 POST /auth/captcha/verify 返回的一次性票据（验证码开启时必填：系统参数 feature.auth.captcha 与部署总闸 CAPTCHA_ENABLED 同时为真；2 分钟内有效、只能用一次）',
     example: '3f1c9e2a-5b7d-4c8e-9a1f-2d3e4f5a6b7c'
   })
   @IsOptional()

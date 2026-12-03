@@ -174,7 +174,7 @@ export class AuthService {
   /**
    * 登录：验证码校验（可开关）→ 失败锁定检查 → 账号密码校验 → 签发双令牌；成败都记入登录日志
    *
-   * 为什么还要自己做失败锁定：滑块验证码是开关式的，CAPTCHA_ENABLED=false 或 Redis 故障时等于裸奔，
+   * 为什么还要自己做失败锁定：滑块验证码是开关式的（参数配置关掉 / 部署总闸关掉 / Redis 故障时等于裸奔），
    * 这里按账号累计密码错误次数（Redis 共享，多实例一致），默认连错 5 次锁 24 小时，避免无限撞库。
    */
   async login(dto: LoginDto, meta: { ip: string; userAgent?: string }): Promise<LoginResult> {
@@ -183,8 +183,9 @@ export class AuthService {
     // 账号校验通过后回填，成败日志都带上 operateUserId（用户管理页「登录日志」按人过滤依赖它）
     let knownUserId: string | undefined
     try {
-      // 验证码开关：captcha.enabled=true 时强制校验滑块验证票据（防爆破）
-      if (this.captcha.enabled) {
+      // 验证码开关：部署总闸（CAPTCHA_ENABLED）与运行时参数（feature.auth.captcha）同时为真才校验票据。
+      // 参数在「系统管理 → 参数配置 → 功能开关」里改，默认开；关掉后登录不再要求 ticket
+      if (this.captcha.enabled && (await this.systemConfig.getBoolean('feature.auth.captcha', true))) {
         await this.captchaService.assertTicket(dto.captchaTicket)
       }
 

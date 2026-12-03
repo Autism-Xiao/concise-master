@@ -14,11 +14,13 @@ import { fetchConfigs, reloadConfigCache, updateConfigsBatch, type SystemConfigI
 /** 分组中文名（未登记的原样展示，方便新增分组时不改前端） */
 const GROUP_LABELS: Record<string, string> = {
   security: '安全策略',
+  feature: '功能开关',
   ops: '运维'
 }
 
 const GROUP_HINTS: Record<string, string> = {
-  security: '改完立即生效：新建用户、管理员重置密码、用户自助改密都会按这里的策略校验',
+  security: '改完立即生效：新建用户、管理员重置密码、用户自助改密都会按这里的策略校验；关闭「登录滑块验证码」后登录页不再要求人机验证',
+  feature: '登录与特性开关，改完即时生效（多实例最多 30 秒缓存延迟）',
   ops: '备份任务的运行参数，下一次定时执行时生效'
 }
 

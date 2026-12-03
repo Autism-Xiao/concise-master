@@ -6,8 +6,9 @@ import { encryptedLoginBody } from '@/lib/request-encrypt'
 /**
  * 滑块验证码挑战：图片为后端程序化生成的 PNG dataURL。
  *
- * `enabled` 是后端 CAPTCHA_ENABLED 的镜像：为 false 时后端只回 `{ enabled: false }`（不出图、不碰 Redis），
- * 登录页据此隐藏滑块且不要求 ticket —— 关闭验证码的部署不该被滑块挡住登录。
+ * `enabled` 是后端验证码开关的镜像（系统参数 feature.auth.captcha + 部署总闸 CAPTCHA_ENABLED）：
+ * 为 false 时后端只回 `{ enabled: false }`（不出图、不碰 Redis），登录页据此隐藏滑块且不要求 ticket
+ * —— 关闭验证码的部署不该被滑块挡住登录。
  */
 export interface CaptchaChallenge {
   enabled: boolean

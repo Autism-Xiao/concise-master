@@ -11,6 +11,7 @@ import { ForgotPasswordDto, ResetByCodeDto } from '../dto/password-reset.dto'
 import { TwoFactorCodeDto } from '../dto/two-factor.dto'
 import { TwoFactorDeactivateDto, TwoFactorPasswordDto } from '../dto/two-factor-password.dto'
 import { VerifyPasswordDto } from '../dto/verify-password.dto'
+import { SystemConfigService } from '../../system/config/system-config.service'
 import { AuthService, type PermissionResult } from '../services/auth.service'
 import { CaptchaService } from '../services/captcha.service'
 import { PasswordResetService } from '../services/password-reset.service'
@@ -34,6 +35,7 @@ export class AuthV1Controller {
     private readonly totpService: TotpService,
     private readonly passwordResetService: PasswordResetService,
     private readonly rememberMeService: RememberMeService,
+    private readonly systemConfig: SystemConfigService,
     @Inject(captchaConfig.KEY) private readonly captcha: CaptchaConfig
   ) {}
 
@@ -41,15 +43,18 @@ export class AuthV1Controller {
     summary: '获取滑块验证码（v1）',
     description:
       '返回带缺口的背景图与拼图条（PNG dataURL）及 captchaId；答案存 Redis，5 分钟有效。' +
-      'CAPTCHA_ENABLED=false 时返回 { enabled: false } 且不出图：前端据此隐藏滑块、登录不传 captchaTicket。' +
-      '否则关闭了验证码（尤其同时没启 Redis）的部署会卡在「取不到验证码就不许提交」，登录页进不去'
+      '开关取自系统参数 feature.auth.captcha（参数配置页可改，默认开）；环境变量 CAPTCHA_ENABLED=false 为部署级总闸，可强制关闭。' +
+      '关闭时返回 { enabled: false } 且不出图：前端据此隐藏滑块、登录不传 captchaTicket，' +
+      '避免「取不到验证码就不许提交」把登录页卡死'
   })
   @Public()
   @RateLimit({ limit: 30, window: 60, message: '验证码获取过于频繁，请稍后再试' })
   @Get('captcha')
   async captchaChallenge() {
-    // 关闭验证码时完全不碰 Redis：直接告诉前端「不需要验证」，而不是抛 503 让前端卡死
-    if (!this.captcha.enabled) return { enabled: false }
+    // 部署总闸或参数开关任一关闭：完全不碰 Redis，直接告诉前端「不需要验证」
+    if (!this.captcha.enabled || !(await this.systemConfig.getBoolean('feature.auth.captcha', true))) {
+      return { enabled: false }
+    }
     const data = await this.captchaService.create()
     return { enabled: true, ...data }
   }

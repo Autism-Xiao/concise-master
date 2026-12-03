@@ -57,7 +57,10 @@ const DEFAULTS: Record<string, string> = {
   'feature.log.maskSensitive': '0',
   'feature.rbac.superviseDept': '1',
   // 记住登录凭证（方案 C）：默认开；关掉后不再签发、存量凭证换取也会被拒（fail-safe）
-  'feature.auth.rememberMe': '1'
+  'feature.auth.rememberMe': '1',
+  // 登录滑块验证码：默认开；平台级参数（登录发生在租户上下文之前，不做租户覆盖）。
+  // 环境变量 CAPTCHA_ENABLED 仍是部署级总闸（默认 true），两者同时为真才校验。
+  'feature.auth.captcha': 'true'
 }
 
 /** 进程内缓存有效期（毫秒）：多实例部署时，别处改的值最多这么久后本实例生效 */
